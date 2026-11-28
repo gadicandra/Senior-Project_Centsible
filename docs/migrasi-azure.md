@@ -279,6 +279,7 @@ Nama Foundry resource dipakai sebagai subdomain (`<nama>.openai.azure.com`) sehi
 | `AI_STT_BASE_URL` | sama dengan `AI_TEXT_BASE_URL` | |
 | `AI_STT_MODEL` | `stt` (nama **deployment**) | |
 | `AI_STT_API_KEY` | KEY 1 Foundry resource | ✅ `ai-key` |
+| `AI_STT_API_VERSION` | `2024-10-21` (**wajib untuk Azure**; kosongkan untuk Speaches lokal) | |
 | `AI_DRAFT_SECRET` | acak ≥ 32 karakter (`openssl rand -base64 32`) | ✅ `draft-secret` |
 | `AI_PARSE_DAILY_LIMIT` | `100` | |
 | `CRON_SECRET` | acak ≥ 16 karakter (`openssl rand -hex 24`) | ✅ `cron-secret` |
@@ -439,7 +440,7 @@ az containerapp create -g $RG -n centsible --environment cae-centsible \
      NEXT_PUBLIC_SUPABASE_URL=$SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE \
      DATABASE_URL=secretref:database-url SUPABASE_SECRET_KEY=secretref:supabase-secret \
      AI_TEXT_PROVIDER=openai-compatible AI_TEXT_BASE_URL=$AI_URL AI_TEXT_MODEL=parse AI_TEXT_API_KEY=secretref:ai-key \
-     AI_STT_ENABLED=true AI_STT_BASE_URL=$AI_URL AI_STT_MODEL=stt AI_STT_API_KEY=secretref:ai-key \
+     AI_STT_ENABLED=true AI_STT_BASE_URL=$AI_URL AI_STT_MODEL=stt AI_STT_API_KEY=secretref:ai-key AI_STT_API_VERSION=2024-10-21 \
      AI_DRAFT_SECRET=secretref:draft-secret AI_PARSE_DAILY_LIMIT=100 CRON_SECRET=secretref:cron-secret
 
 APP=https://$(az containerapp show -g $RG -n centsible --query properties.configuration.ingress.fqdn -o tsv)
@@ -692,9 +693,10 @@ sleep 15; gh run list -R $REPO --workflow weekly-summary.yml --limit 1
 curl -s ${AI_URL}chat/completions -H "Content-Type: application/json" -H "api-key: $AI_KEY" \
   -d '{"model":"parse","messages":[{"role":"user","content":"Balas: ok"}],"max_tokens":5}'
 
-# STT (rekaman .wav/.webm/.mp3, maks 25 MB) → {"text":"..."}
-curl -s ${AI_URL}audio/transcriptions -H "api-key: $AI_KEY" \
-  -F file=@rekaman.wav -F model=stt -F language=id -F "prompt=gocap, ceban, goceng, 25rb, kos"
+# STT (rekaman .webm/.mp3/.wav, maks 25 MB) → {"text":"..."}
+# Rute per-deployment (rute v1 /openai/v1/audio/transcriptions menjawab 404 untuk gpt-4o-transcribe)
+curl -s "https://$AI.openai.azure.com/openai/deployments/stt/audio/transcriptions?api-version=2024-10-21" -H "api-key: $AI_KEY" \
+  -F file=@rekaman.webm -F language=id -F "prompt=gocap, ceban, goceng, 25rb, kos"
 ```
 
 ### 7.2 Uji aplikasi di URL Container App
@@ -782,6 +784,7 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
 | Project gagal dibuat: *managed identity must be enabled* | Resource dibuat tanpa `--assign-identity` | `az cognitiveservices account identity assign -g $RG -n $AI`, lalu ulangi pembuatan project |
 | Resource tidak muncul di portal Foundry baru | Yang dibuat Azure OpenAI resource (`kind: OpenAI`) | Upgrade lewat banner **Get Started** di Overview resource (5.2), atau buka lewat Foundry *(classic)* |
 | **`715-123420`** *"Our system has detected this request as unusual activity…"* saat deploy model (T1, dialami 27 Nov 2026) | Proteksi otomatis akun/langganan baru; berlaku untuk **langganan**, bukan resource, jadi menghapus/membuat ulang resource tidak membantu | **Jangan coba berulang.** Buat tiket di Portal → **Help + support** (issue type *Subscription management*, gratis) dengan Tracking ID dan correlation ID dari **Activity log**. Sambil menunggu, kerjakan langkah non-AI (ACR, Container App) dengan `AI_STT_ENABLED=false` dan `AI_TEXT_PROVIDER` kosong |
+| Mikrofon: *"Input suara sedang tidak tersedia"*; curl ke `/openai/v1/audio/transcriptions` → **404 `DeploymentNotFound`** padahal deployment `stt` *Succeeded* (28 Nov 2026) | Rute audio **v1** belum melayani deployment `gpt-4o-transcribe`; rute per-deployment jalan (`/openai/deployments/stt/audio/transcriptions?api-version=2024-10-21` → 200). Nama model sebagai `model` juga 404 | Set `AI_STT_API_VERSION=2024-10-21`; `transcribe.ts` lalu memakai `AzureOpenAI` (rute per-deployment). `AI_STT_BASE_URL` boleh tetap `…/openai/v1/` (hanya origin yang dipakai) |
 | `ServiceModelDeprecating` saat deploy `gpt-4o-mini 2024-07-18` | Versi model sudah tidak menerima deployment baru | Pakai `gpt-4.1-mini 2025-04-14` |
 | Deploy STT gagal `InsufficientQuota` untuk `gpt-4o-mini-transcribe` | Kuota 0 di Free Tier | Pakai `gpt-4o-transcribe` (400K) atau `whisper` (3K); cek `az cognitiveservices usage list` |
 | Halaman **Quota** Foundry: *"No deployments available"* | Default hanya menampilkan kuota yang sedang dipakai | Nyalakan **Show all** |
