@@ -234,6 +234,7 @@ AI_STT_ENABLED=true
 AI_STT_BASE_URL=http://localhost:8000/v1
 AI_STT_MODEL=Systran/faster-whisper-small
 # AI_STT_API_KEY=        # opsional; Speaches lokal tidak butuh kunci
+# AI_STT_API_VERSION=    # hanya untuk Azure/Foundry (mis. 2024-10-21): pakai rute per-deployment
 ```
 
 Input suara **juga butuh AI teks aktif** (bagian 6), karena hasil transkripsi diproses oleh parser yang sama.

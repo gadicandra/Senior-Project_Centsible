@@ -1,0 +1,38 @@
+# Centsible di satu VM: Next.js (Dockerfile di root repo) + Caddy untuk HTTPS otomatis.
+# Jalankan dari root repo:  docker compose -f deploy/vm/compose.yaml --env-file deploy/vm/.env up -d --build
+# deploy/vm/.env berisi env produksi (lihat .env.example di folder ini); jangan di-commit.
+services:
+  app:
+    build:
+      context: ../..
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?isi di deploy/vm/.env}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?isi di deploy/vm/.env}
+    env_file:
+      - path: .env
+        required: true
+    restart: unless-stopped
+    expose: ["3000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  caddy:
+    image: caddy:2.11.7-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?isi DOMAIN di deploy/vm/.env}
+      ACME_EMAIL: ${ACME_EMAIL:?isi ACME_EMAIL di deploy/vm/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
