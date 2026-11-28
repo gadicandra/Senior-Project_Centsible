@@ -1,6 +1,6 @@
 # Centsible di satu VM: Next.js (Dockerfile di root repo) + Caddy untuk HTTPS otomatis.
 # Jalankan dari root repo:  docker compose -f deploy/vm/compose.yaml --env-file deploy/vm/.env up -d --build
-# deploy/vm/.env berisi env produksi (lihat .env.example di folder ini); jangan di-commit.
+# deploy/vm/.env berisi env produksi (isi lengkapnya di docs/migrasi-azure.md, langkah 6); jangan di-commit.
 services:
   app:
     build:

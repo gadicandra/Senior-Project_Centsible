@@ -1,7 +1,7 @@
 #cloud-config
 # Dipakai saat membuat VM (--custom-data / tab Advanced → Custom data).
 # Memasang Docker Engine + Compose plugin dari repo resmi Docker, update keamanan otomatis, dan swap 2 GB
-# (build Next.js butuh RAM lebih dari 1 GB di B1s).
+# (build Next.js butuh RAM lebih dari 1 GB di B1s / B2ats v2).
 package_update: true
 package_upgrade: true
 packages:
