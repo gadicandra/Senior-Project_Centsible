@@ -115,15 +115,16 @@ Container Registry "centsibleacr…" ─► image centsible:<tag>
 | Keputusan | Pilihan | Alasan |
 |---|---|---|
 | Jenis resource AI | **Foundry resource** (`kind: AIServices`) + satu *project* | Tipe utama Microsoft untuk resource baru. Tetap punya endpoint `https://<nama>.openai.azure.com/openai/v1/`, jadi env Centsible sama. Azure OpenAI resource biasa (`kind: OpenAI`) masih jalan, tetapi hanya bisa dibuka di Foundry *(classic)*, bukan portal Foundry baru |
-| Hosting aplikasi | **Azure Container Apps** (Consumption) di `japaneast` | Satu region dengan Supabase; aplikasi sangat sering bolak-balik ke database |
+| Hosting aplikasi | **Azure Container Apps**, environment **standar (workload profiles, plan Consumption)** di `japaneast`, **bukan Express** | Satu region dengan Supabase; aplikasi sangat sering bolak-balik ke database |
 | Region Azure OpenAI | Tahap 1 **`uaenorth`**, Tahap 2 **`southindia`** | Satu-satunya region yang (diizinkan dan) punya model parse **dan** STT, jadi cukup satu resource dan satu kunci. Tambahan latensi ±100–200 ms, jauh di bawah timeout 8 detik |
 | Model parse | **`gpt-4.1-mini` 2025-04-14**, Global Standard | Bukan model *reasoning*, jadi `temperature`/`max_tokens` di kode tetap valid; mendukung *structured outputs* |
 | Model STT | **`gpt-4o-transcribe` 2025-03-20**, Global Standard (cadangan `whisper` Standard) | Satu-satunya model transkripsi GPT yang **punya kuota** di Free Tier (400K TPM; `gpt-4o-mini-transcribe` = 0). Lebih akurat dari Whisper untuk bahasa campuran, dan menerima `language`, `prompt`, `response_format` yang sama, jadi kode tidak berubah |
-| Build image | **`az acr build`** (ACR Tasks) | Image dibangun di Azure; Docker di laptop tidak wajib |
+| Build image | **`docker build` di laptop + `docker push`** ke ACR (utama); `az acr build` hanya bila ACR Tasks diizinkan | Azure for Students menolak ACR Tasks (`TasksOperationsNotAllowed`, dicek 28 Nov 2026). Push biasa tidak memakai ACR Tasks |
 | Tarik image dari ACR | Tahap 1: **managed identity** (`--registry-identity system`) di alur CLI, admin user di alur Portal · Tahap 2: **admin user ACR** | Managed identity butuh *role assignment* `AcrPull`, yang tidak boleh dibuat di DTETI-LabIT |
 | Rahasia | **Container Apps secrets** + `secretref:` | Nilai rahasia tidak tampil di konfigurasi. Key Vault bisa ditambahkan nanti |
 | Autentikasi ke Foundry | **API key** (KEY 1) untuk sekarang; target berikutnya **keyless (Entra ID + managed identity)** | Kode Centsible baru mendukung API key. Keyless butuh perubahan kode dan *role assignment*; lihat bagian 2.1 |
 | Observabilitas | Satu **Log Analytics workspace** untuk Foundry (diagnostic settings) dan Container Apps | Semua log permintaan AI dan aplikasi bisa dicari di satu tempat |
+| Tipe environment | **Workload profiles** (bawaan), bukan **Express** | Express tidak mendukung **Container Apps jobs** (cron mingguan), Azure Monitor logging, system-assigned identity, dan custom domain |
 | Cron | **Container Apps Job** terjadwal yang memanggil `/api/cron/weekly` dengan `CRON_SECRET` | Endpoint yang sama dengan Vercel Cron; idempoten |
 
 ### 2.1 Best practice Foundry yang diterapkan
@@ -349,21 +350,31 @@ Ikuti dari atas ke bawah. Langkah bertanda **[T1]** hanya untuk Tahap 1, **[T2]*
 
 1. Cari **Container registries → Create** → resource group dari tabel 4, Registry name dari tabel 4, Location **Japan East**, Pricing plan **Basic** → **Review + create → Create**.
 2. Buka registry → **Settings → Access keys** → aktifkan **Admin user**.
-3. Buka **Cloud Shell** (ikon `>_` di bar atas) → **Bash** → *No storage account required* → pilih langganan tahap ini. Jalankan (repo publik, jadi ACR bisa mengambilnya langsung dari GitHub):
+3. **Build di laptop lalu push** (jalan di semua langganan). Dari root repo, butuh Docker + Azure CLI:
    ```bash
-   az acr build -r <nama-registry> -t centsible:v1 \
-     --build-arg NEXT_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co \
-     --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_… \
-     https://github.com/gadicandra/Senior-Project_Centsible.git#main
+   ACR=<nama-registry>                     # mis. centsibletrial1
+   TAG=$(git rev-parse --short HEAD)
+   env_val() { grep -E "^$1=" .env.local | tail -1 | cut -d= -f2- | tr -d "\"'"; }
+
+   docker build -t $ACR.azurecr.io/centsible:$TAG \
+     --build-arg NEXT_PUBLIC_SUPABASE_URL="$(env_val NEXT_PUBLIC_SUPABASE_URL)" \
+     --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$(env_val NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)" .
+
+   az acr login -n $ACR
+   docker push $ACR.azurecr.io/centsible:$TAG
    ```
-   Tunggu sampai `Run ID: … was successful` (±3–5 menit). Registry → **Repositories** harus berisi `centsible:v1`.
+   Registry → **Repositories** harus berisi `centsible` dengan tag tersebut. Pastikan `.env.local` menunjuk Supabase yang sesuai tahap (dev untuk T1, production untuk T2), karena nilai `NEXT_PUBLIC_*` ikut tertanam di image.
+
+> **Alternatif tanpa Docker lokal (hanya bila ACR Tasks diizinkan):** Cloud Shell → `az acr build -r <registry> -t centsible:v1 --build-arg … https://github.com/gadicandra/Senior-Project_Centsible.git#main`. Di Azure for Students perintah ini gagal dengan `TasksOperationsNotAllowed`.
 
 ### 5.7 Container App (aplikasi)
 
 1. Cari **Container Apps → Create**.
-2. **Basics:** resource group dari tabel 4 · Name `centsible` · Region **Japan East** · Container Apps environment **Create new** → `cae-centsible` (*Consumption only*).
+2. **Basics:** resource group dari tabel 4 · Name `centsible` · Region **Japan East** · Container Apps environment **Create new** → `cae-centsible`.
+   - **Jangan pilih Express.** Pada dialog environment, pilih tipe **Workload profiles** (plan *Consumption*). Express tidak mendukung Container Apps jobs (5.8) dan menolak tujuan log Azure Monitor (`ExpressAzureMonitorLogDestNotSupported`).
+   - Tab **Monitoring/Logging**: pilih **Log Analytics** → workspace `law-centsible` (5.3a). Jangan pilih *Azure Monitor*.
 3. **Container:** hapus centang *Use quickstart image*.
-   - Image source **Azure Container Registry** → registry, Image `centsible`, Tag `v1`
+   - Image source **Azure Container Registry** → registry, Image `centsible`, Tag hasil push di 5.6
    - Authentication **Admin credentials**
    - CPU and memory **0.5 CPU, 1 Gi**
    - Environment variables: isi semua env **tanpa** tanda ✅ di tabel 4 (rahasia ditambahkan di langkah 6–7)
@@ -513,12 +524,19 @@ az cognitiveservices account deployment list -g $RG -n $AI \
 ### 6.6 Container Registry & build image
 
 ```bash
-az acr create -g $RG -n $ACR -l $APP_LOC --sku Basic --admin-enabled true
+az acr create -g $RG -n $ACR -l $APP_LOC --sku Basic --admin-enabled true --tags app=centsible env=$ENV
 TAG=$(git rev-parse --short HEAD)
-az acr build -r $ACR -t centsible:$TAG \
+
+# Build di laptop + push (jalan di semua langganan)
+docker build -t $ACR.azurecr.io/centsible:$TAG \
   --build-arg NEXT_PUBLIC_SUPABASE_URL=$SUPABASE_URL \
   --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE .
+az acr login -n $ACR
+docker push $ACR.azurecr.io/centsible:$TAG
+az acr repository show-tags -n $ACR --repository centsible -o table
 ```
+
+> Alternatif bila ACR Tasks diizinkan (bukan Azure for Students): `az acr build -r $ACR -t centsible:$TAG --build-arg … .`
 
 ### 6.7 Container Apps environment & aplikasi
 
@@ -526,8 +544,12 @@ az acr build -r $ACR -t centsible:$TAG \
 LAW_CID=$(az monitor log-analytics workspace show -g $RG -n law-centsible --query customerId -o tsv)
 LAW_KEY=$(az monitor log-analytics workspace get-shared-keys -g $RG -n law-centsible --query primarySharedKey -o tsv)
 az containerapp env create -g $RG -n cae-centsible -l $APP_LOC \
-  --logs-workspace-id $LAW_CID --logs-workspace-key $LAW_KEY --tags app=centsible env=$ENV
+  --enable-workload-profiles true \
+  --logs-destination log-analytics --logs-workspace-id $LAW_CID --logs-workspace-key $LAW_KEY \
+  --tags app=centsible env=$ENV
 ```
+
+> Tulis `--logs-destination log-analytics` secara eksplisit: sejak Azure CLI 2.93 nilai bawaannya berubah ke `azure-monitor`. Jangan memakai `--environment-mode express` (tidak mendukung jobs).
 
 Pilih cara menarik image:
 ```bash
@@ -637,18 +659,19 @@ curl -s ${AI_URL}audio/transcriptions -H "api-key: $AI_KEY" \
 
 Setiap ada perubahan di `main`:
 
-**Portal:** Cloud Shell → `az acr build -r <registry> -t centsible:v2 … https://github.com/gadicandra/Senior-Project_Centsible.git#main` → Container App → **Containers → Edit and deploy** → pilih tag `v2` → **Create**. Revisi baru menggantikan yang lama tanpa downtime.
+**Portal:** build + push dari laptop seperti 5.6 langkah 3 → Container App → **Containers → Edit and deploy** → pilih tag baru → **Create**. Revisi baru menggantikan yang lama tanpa downtime.
 
 **CLI:**
 ```bash
 TAG=$(git rev-parse --short HEAD)
-az acr build -r $ACR -t centsible:$TAG \
+docker build -t $ACR.azurecr.io/centsible:$TAG \
   --build-arg NEXT_PUBLIC_SUPABASE_URL=$SUPABASE_URL --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE .
+az acr login -n $ACR && docker push $ACR.azurecr.io/centsible:$TAG
 az containerapp update -g $RG -n centsible --image $ACR.azurecr.io/centsible:$TAG
 az containerapp revision list -g $RG -n centsible -o table
 ```
 
-**Otomatis (opsional):** tambahkan job di `.github/workflows/main.yml` yang menjalankan dua perintah di atas setelah tes lulus di `main`, dengan login OIDC (`azure/login`). Di DTETI-LabIT, pembuatan *service principal/federated credential* untuk OIDC butuh bantuan admin.
+**Otomatis (opsional):** tambahkan job di `.github/workflows/main.yml` yang menjalankan `docker build` + `docker push` (runner GitHub sudah punya Docker) lalu `az containerapp update` setelah tes lulus di `main`, dengan login OIDC (`azure/login`). Di DTETI-LabIT, pembuatan *service principal/federated credential* untuk OIDC butuh bantuan admin.
 
 ---
 
@@ -684,14 +707,23 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
 |---|---|---|
 | Project gagal dibuat: *managed identity must be enabled* | Resource dibuat tanpa `--assign-identity` | `az cognitiveservices account identity assign -g $RG -n $AI`, lalu ulangi pembuatan project |
 | Resource tidak muncul di portal Foundry baru | Yang dibuat Azure OpenAI resource (`kind: OpenAI`) | Upgrade lewat banner **Get Started** di Overview resource (5.2), atau buka lewat Foundry *(classic)* |
+| **`715-123420`** *"Our system has detected this request as unusual activity…"* saat deploy model (T1, dialami 27 Nov 2026) | Proteksi otomatis akun/langganan baru; berlaku untuk **langganan**, bukan resource, jadi menghapus/membuat ulang resource tidak membantu | **Jangan coba berulang.** Buat tiket di Portal → **Help + support** (issue type *Subscription management*, gratis) dengan Tracking ID dan correlation ID dari **Activity log**. Sambil menunggu, kerjakan langkah non-AI (ACR, Container App) dengan `AI_STT_ENABLED=false` dan `AI_TEXT_PROVIDER` kosong |
+| `ServiceModelDeprecating` saat deploy `gpt-4o-mini 2024-07-18` | Versi model sudah tidak menerima deployment baru | Pakai `gpt-4.1-mini 2025-04-14` |
+| Deploy STT gagal `InsufficientQuota` untuk `gpt-4o-mini-transcribe` | Kuota 0 di Free Tier | Pakai `gpt-4o-transcribe` (400K) atau `whisper` (3K); cek `az cognitiveservices usage list` |
+| Halaman **Quota** Foundry: *"No deployments available"* | Default hanya menampilkan kuota yang sedang dipakai | Nyalakan **Show all** |
+| **`TasksOperationsNotAllowed`** *"ACR Tasks requests for the registry … are not permitted"* saat `az acr build` (T1, 28 Nov 2026) | ACR Tasks diblokir untuk langganan (umum di langganan kredit/gratis) | Build di laptop + `docker push` (5.6 / 6.6). Tidak perlu tiket support |
+| **`ExpressAzureMonitorLogDestNotSupported`** *"Azure Monitor Log Destination is not supported for environment … on express environments"* (T1, 28 Nov 2026) | Environment dibuat sebagai **Express** dengan tujuan log Azure Monitor. Express juga tidak mendukung Container Apps jobs | Hapus environment yang gagal (Resource group → Deployments untuk detail; Container Apps Environments → Delete), lalu buat ulang dengan tipe **Workload profiles** + log **Log Analytics** (5.7 / 6.7) |
+| CLI membuat environment dengan log `azure-monitor` padahal tidak diminta | Default `--logs-destination` berubah sejak Azure CLI 2.93 | Tulis `--logs-destination log-analytics` secara eksplisit |
+| Perintah `az` ke resource T1 menghasilkan `AuthorizationFailed` di scope `/subscriptions/2528cc63-…` | CLI sedang menunjuk langganan **DTETI-LabIT** (default berpindah setelah `az login --tenant`) | `az account set --subscription "Azure for Students"` atau tambahkan `--subscription` di setiap perintah |
+| `bash: ref: No such file or directory` lalu `pull access denied for centsible` | Placeholder `<ref>` ikut tersalin; bash membacanya sebagai redirect | Ganti semua `<…>` beserta kurungnya, atau pakai `env_val` dari `.env.local` (bagian 3) |
 | `RequestDisallowedByPolicy` (T1) | Region di luar daftar policy Students | Pakai `japaneast` / `uaenorth` |
 | `MissingSubscriptionRegistration` (T1) | Resource provider belum terdaftar | 5.1 langkah 3 / 6.1 |
 | `AuthorizationFailed` di level langganan (T2) | Akses DTETI-LabIT hanya di RG | Selalu pakai `-g Resource_Group_25-27`; jangan buat RG baru |
 | Gagal membuat *role assignment* / `--registry-identity system` (T2) | Akun tidak boleh membuat role assignment | Pakai admin user ACR (6.7 [T2]) |
 | `InsufficientQuota` saat deploy model | Kuota model di region itu kurang/0 | Turunkan TPM; STT pakai `whisper` Standard; atau region lain |
-| `az acr build` gagal di `pnpm install` | `pnpm-lock.yaml` tidak sinkron | `pnpm install` di laptop, commit lockfile |
+| `docker build` / `az acr build` gagal di `pnpm install` | `pnpm-lock.yaml` tidak sinkron | `pnpm install` di laptop, commit lockfile |
 | Container App *Activating* lalu gagal; log `Cannot find module` | Dockerfile/`output: "standalone"` belum ter-merge | Cek bagian 3 sudah di `main`, build ulang |
-| Halaman kosong / Supabase error di browser | `NEXT_PUBLIC_*` tidak diberikan saat **build** | Ulangi `az acr build` dengan `--build-arg` |
+| Halaman kosong / Supabase error di browser | `NEXT_PUBLIC_*` tidak diberikan saat **build** | Build ulang image dengan `--build-arg` lalu push |
 | Login gagal / redirect ke Vercel | Redirect URL Supabase belum ditambahkan | 5.9 / 6.9 |
 | Kalimat selalu ke form manual, log `ai_fallback` `code: "env"` | Env AI belum ada/salah ejaan | Cek env di Container App, simpan → revisi baru |
 | 404 `DeploymentNotFound` | Env berisi nama model | Isi **nama deployment** (`parse`, `stt`) |
@@ -748,7 +780,10 @@ Data langganan (bagian 1) dari Azure CLI pada 27 Nov 2026. Klaim lain dicek ke M
 | `--registry-identity system` membuat role assignment `AcrPull`; alternatif `--registry-username/--registry-password` | ✅ | Container Apps image pull / `az containerapp create` |
 | Portal Container Apps: image dari ACR, Ingress target port, Secrets + *Reference a secret* | ✅ | Container Apps quickstart (portal), Manage secrets |
 | Jobs `--trigger-type Schedule`, cron dalam **UTC**, `job start`, `execution list` | ✅ | *Jobs in Azure Container Apps* |
-| `az acr build` dari URL GitHub (`…git#main`) dan dari folder lokal | ✅ | ACR Tasks quickstart |
+| `az acr build` dari URL GitHub (`…git#main`) dan dari folder lokal | ✅ (tidak tersedia di Azure for Students) | ACR Tasks quickstart |
+| Build lokal lalu `az acr login` + `docker push` | ✅ | ACR push/pull quickstart |
+| Express **tidak mendukung** Container Apps jobs, Azure Monitor logging, system-assigned identity, custom domain | ✅ | *Azure Container Apps express overview* |
+| Environment bawaan = workload profiles; `--logs-destination` bawaan berubah ke `azure-monitor` di CLI 2.93 | ✅ | `az containerapp env create --help` (CLI 2.93) |
 | Kuota gratis Container Apps (180K vCPU-s, 360K GiB-s, 2 juta request) | ✅ | Container Apps billing |
 | Budget di scope resource group | ✅ | Cost Management budgets |
 
