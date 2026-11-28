@@ -122,7 +122,7 @@ Browser / PWA ──► Vercel (Next.js) ──► withRls() ──► Supabase 
 ```
 
 - **Semua query pengguna lewat `withRls()`**, yaitu satu transaksi yang berganti ke role `authenticated` dengan klaim JWT pengguna, jadi kebijakan RLS ikut berlaku. Job terjadwal memakai `asService()`.
-- **Fase 1** (sekarang): Vercel + Supabase. **Fase 2**: AI di **Azure Foundry** (`gpt-4.1-mini`, `gpt-4o-transcribe`) dan aplikasi di **Azure VM** (Docker Compose + Caddy), cron lewat GitHub Actions. Lihat [`docs/migrasi-azure.md`](docs/migrasi-azure.md).
+- **Fase 1** (sekarang): Vercel + Supabase. **Fase 2**: AI di **Azure Foundry** (`gpt-4.1-mini`, `whisper`) dan aplikasi di **Azure VM** (Docker Compose + Caddy), cron lewat GitHub Actions. Lihat [`docs/migrasi-azure.md`](docs/migrasi-azure.md).
 
 Detailnya: [`docs/arsitektur.md`](docs/arsitektur.md) (keputusan desain, ADR) dan [`docs/database.md`](docs/database.md) (skema, RLS, grant, migrasi).
 
@@ -335,7 +335,7 @@ Menemukan celah keamanan? Laporkan ke ketua kelompok secara pribadi, bukan lewat
 **Sudah berjalan di Production:** semua fitur di bagian 2, kecuali AI teks, suara, dan ringkasan mingguan versi AI. Ketiganya menunggu kunci penyedia AI. Sementara itu, kolom kalimat jatuh ke form manual dan ringkasan mingguan memakai templat. Ketiganya sudah bisa dicoba penuh di komputer sendiri (bagian 6–7).
 
 **Berikutnya:**
-1. **Fase 2 (Azure):** Foundry (`gpt-4.1-mini` + `gpt-4o-transcribe`) supaya AI teks dan suara aktif, aplikasi di Azure VM. Setelah itu jalankan ulang `pnpm eval:ai`. Langkah lengkapnya: [`docs/migrasi-azure.md`](docs/migrasi-azure.md).
+1. **Fase 2 (Azure):** Foundry (`gpt-4.1-mini` + `whisper`) supaya AI teks dan suara aktif, aplikasi di Azure VM. Setelah itu jalankan ulang `pnpm eval:ai`. Langkah lengkapnya: [`docs/migrasi-azure.md`](docs/migrasi-azure.md).
 2. **Uji coba 14 hari** dengan minimal 10 mahasiswa ([`docs/uji-coba.md`](docs/uji-coba.md)) untuk mengukur retensi dan akurasi AI dari data nyata.
 
 Progres per tugas: [`docs/progres.md`](docs/progres.md). Catatan serah-terima antarsesi: [`docs/task.md`](docs/task.md).

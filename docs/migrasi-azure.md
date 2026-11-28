@@ -20,7 +20,7 @@ Migrasi dikerjakan dalam dua tahap dengan langkah yang sama, hanya nilainya yang
 
 Setiap langkah ditulis dalam dua versi: **Portal** (browser) dan **CLI** (Azure CLI di terminal laptop). Hasil keduanya sama, jadi cukup pilih salah satu.
 
-> **Status T1 (29 Nov 2026):** Foundry `centsible` beserta deployment `parse` dan `stt` sudah jalan. VM `vm-centsible` sudah dibuat. Yang tersisa adalah langkah 6–8 (aplikasi di VM, HTTPS, login, dan cron).
+> **Status T1 (29 Nov 2026):** Foundry `centsible` (`parse` = gpt-4.1-mini, `stt` = whisper) dan VM `vm-centsible` sudah jalan di `https://centsible-ga.japaneast.cloudapp.azure.com` dengan HTTPS. Sisa: cron GitHub (langkah 8) dan uji suara dari HP.
 
 ## Daftar isi
 
@@ -70,8 +70,8 @@ Kuota nyata di `uaenorth` (`az cognitiveservices usage list`, ribu token/menit):
 | Kuota | Limit | Dipakai |
 |---|---|---|
 | `GlobalStandard.gpt4.1-mini` | **200** | ✅ `parse` |
-| `GlobalStandard.gpt-4o-transcribe` | **400** | ✅ `stt` |
-| `Standard.whisper` | 3 | cadangan `stt` |
+| `Standard.whisper` | **3** | ✅ `stt` |
+| `GlobalStandard.gpt-4o-transcribe` | 400 | tidak dipakai (lihat 1.3) |
 | `gpt-4o-mini-transcribe`, `gpt-transcribe`, `gpt-4o-mini`, `gpt-5.4-mini` | **0** | ❌ |
 
 > Model yang **tersedia** di suatu region belum tentu **punya kuota** di langgananmu. Selalu cek kuotanya sebelum memilih model. Nama kuota di CLI tidak memakai tanda hubung setelah `gpt`, misalnya `gpt4.1-mini`.
@@ -90,7 +90,8 @@ Kuota nyata di `uaenorth` (`az cognitiveservices usage list`, ribu token/menit):
 
 - **Kredit ≠ kuota.** Kredit dipakai untuk membayar pemakaian, sedangkan kuota membatasi seberapa besar model boleh di-deploy. Kalau kuotanya 0, deploy gagal dengan `InsufficientQuota` walaupun kredit masih ada.
 - **Jadwal pensiun model:** `gpt-4o-transcribe 2025-03-20` dan `whisper 001` pada 26 Feb 2027; `gpt-4.1-mini 2025-04-14` pada 14 Apr 2027. Sebelum tanggal itu, ganti versi deployment.
-- **Rute audio v1 Azure belum melayani `gpt-4o-transcribe`.** `/openai/v1/audio/transcriptions` membalas 404, sedangkan rute per-deployment `/openai/deployments/stt/audio/transcriptions?api-version=2024-10-21` membalas 200. Karena itu Centsible memakai env `AI_STT_API_VERSION` (bagian 4).
+- **Rute audio v1 Azure belum melayani deployment transkripsi.** `/openai/v1/audio/transcriptions` membalas 404, sedangkan rute per-deployment `/openai/deployments/stt/audio/transcriptions?api-version=2024-10-21` membalas 200. Karena itu Centsible memakai env `AI_STT_API_VERSION` (bagian 4).
+- **Kenapa `whisper`, bukan `gpt-4o-transcribe`:** saat audionya tidak jelas atau hening, `gpt-4o-transcribe` mengembalikan **isi prompt** (mis. `"UKT"` dari daftar slang, atau kalimat prompt utuh), sehingga muncul transaksi palsu. Whisper memakai prompt sebagai konteks gaya penulisan dan mengembalikan teks kosong kalau tidak ada ucapan, yang lalu ditampilkan aplikasi sebagai *"Suara tidak terdengar jelas"*.
 
 ---
 
@@ -103,7 +104,7 @@ Browser ──HTTPS──► VM "vm-centsible" (japaneast)
                               │
                               └──► Foundry "centsible" (uaenorth; T2: southindia)
                                      ├─ deployment "parse" (gpt-4.1-mini)   ◄─ juga ringkasan mingguan
-                                     └─ deployment "stt"   (gpt-4o-transcribe)
+                                     └─ deployment "stt"   (whisper 001)
 
 GitHub Actions "Ringkasan mingguan" (Senin 06:00 WIB) ──► https://<domain VM>/api/cron/weekly
 ```
@@ -113,7 +114,7 @@ GitHub Actions "Ringkasan mingguan" (Senin 06:00 WIB) ──► https://<domain 
 | Resource AI | **Foundry resource** (`kind: AIServices`) + satu project | Tipe utama untuk resource baru. Endpoint `https://<nama>.openai.azure.com/` tetap tersedia, jadi kode Centsible tidak berubah |
 | Region AI | T1 **`uaenorth`**, T2 **`southindia`** | Hanya di region ini parse **dan** STT ada dalam satu resource |
 | Model parse | **`gpt-4.1-mini` 2025-04-14**, Global Standard | Bukan model *reasoning*, jadi `temperature`/`max_tokens` di kode tetap valid; mendukung structured outputs |
-| Model STT | **`gpt-4o-transcribe` 2025-03-20**, Global Standard | Satu-satunya model transkripsi GPT yang punya kuota di Free Tier. Menerima `language` dan `prompt` seperti Whisper |
+| Model STT | **`whisper` 001**, Standard, kapasitas 3 | Tidak mengembalikan isi prompt saat audio hening (lihat 1.3). Kuota 3 di Free Tier cukup untuk uji coba beberapa pengguna; lebih dari itu bisa kena 429 |
 | Hosting | **Azure VM** Ubuntu 24.04 + Docker Compose + Caddy, di `japaneast` | Satu region dengan Supabase. Kendali penuh, tanpa batasan platform terkelola. Image dibangun langsung di VM, jadi tidak perlu container registry |
 | HTTPS | **Caddy** + DNS label Azure (`<label>.japaneast.cloudapp.azure.com`) | Sertifikat Let's Encrypt dibuat dan diperpanjang otomatis. Mikrofon dan PWA wajib HTTPS |
 | Cron | **GitHub Actions** (`.github/workflows/weekly-summary.yml`) | Gratis, tersimpan di repo, bisa dijalankan manual. Endpoint idempoten, jadi run yang terlambat atau dobel aman |
@@ -257,25 +258,28 @@ az consumption budget create --resource-group $RG --budget-name centsible-20usd 
 ### Langkah 3 — Cek kuota, deploy `parse` dan `stt`
 
 **Portal**
-1. Foundry → **Quota** → nyalakan **Show all**. Halaman ini awalnya menampilkan *"No deployments available"*, itu normal. Pastikan `gpt-4.1-mini` dan `gpt-4o-transcribe` (Global Standard) punya limit > 0.
+1. Foundry → **Quota** → nyalakan **Show all**. Halaman ini awalnya menampilkan *"No deployments available"*, itu normal. Pastikan `gpt-4.1-mini` (Global Standard) dan `whisper` (Standard) punya limit > 0.
 2. **Model catalog** → `gpt-4.1-mini` → **Deploy → Custom settings**:
    - Deployment name **`parse`** · Global Standard · versi `2025-04-14` · TPM 10K–50K · Guardrails **DefaultV2**
-3. **Model catalog** → `gpt-4o-transcribe` → **Deploy → Custom settings**:
-   - Deployment name **`stt`** · Global Standard · versi `2025-03-20` · TPM 10K
-   - Kalau kuota tidak cukup: deploy `whisper` (Standard) dengan nama yang sama, `stt`.
+3. **Model catalog** → `whisper` → **Deploy → Custom settings**:
+   - Deployment name **`stt`** · Deployment type **Standard** · versi `001` · kapasitas **3** (maksimum kuota Free Tier)
+
+> **Mengganti model `stt` yang sudah ada** (mis. dari `gpt-4o-transcribe`): model di dalam deployment tidak bisa diubah. Hapus `stt`, lalu buat lagi dengan nama yang sama. `.env` di VM tidak perlu diubah dan container tidak perlu di-restart, karena aplikasi memanggil nama deployment `stt`.
 
 **CLI**
 ```bash
 az cognitiveservices usage list -l $AI_LOC \
-  --query "[?contains(name.value,'gpt4.1-mini') || contains(name.value,'gpt-4o-transcribe') || contains(name.value,'whisper')].{kuota:name.value, limit:limit}" -o table
+  --query "[?contains(name.value,'gpt4.1-mini') || contains(name.value,'Standard.whisper')].{kuota:name.value, limit:limit}" -o table
 # T2 tidak bisa membaca kuota (izin level langganan); langsung deploy saja
 
 az cognitiveservices account deployment create -g $RG -n $AI --deployment-name parse \
   --model-name gpt-4.1-mini --model-version 2025-04-14 --model-format OpenAI \
   --sku-name GlobalStandard --sku-capacity 10
 az cognitiveservices account deployment create -g $RG -n $AI --deployment-name stt \
-  --model-name gpt-4o-transcribe --model-version 2025-03-20 --model-format OpenAI \
-  --sku-name GlobalStandard --sku-capacity 10
+  --model-name whisper --model-version 001 --model-format OpenAI \
+  --sku-name Standard --sku-capacity 3
+# Mengganti model stt yang sudah ada: hapus dulu, lalu jalankan perintah di atas
+# az cognitiveservices account deployment delete -g $RG -n $AI --deployment-name stt
 az cognitiveservices account deployment list -g $RG -n $AI \
   --query "[].{nama:name, model:properties.model.name, status:properties.provisioningState}" -o table
 ```
@@ -510,7 +514,7 @@ az vm start -g $RG -n vm-centsible             # nyala lagi; container ikut jala
 | Item | Perkiraan (±10–20 pengguna) |
 |---|---|
 | `gpt-4.1-mini` (parse + ringkasan) | ±1–2 ribu token per kalimat; ratusan kalimat per hari < ±US$1/hari |
-| `gpt-4o-transcribe` | Per durasi audio; rekaman ≤ 30 detik → sangat kecil |
+| `whisper` | Per durasi audio; rekaman ≤ 30 detik → sangat kecil |
 | VM `Standard_B1s` / `B2ats_v2` | Gratis 750 jam/bulan selama 12 bulan untuk akun yang berhak; di luar itu dipotong dari kredit |
 | VM `Standard_B2ts_v2` (VM T1 sekarang) | **Tidak** termasuk daftar gratis → dipotong dari kredit per jam. Pakai `deallocate` saat tidak dipakai, atau ubah ukuran: VM → **Size** → `B2ats_v2` |
 | Disk OS (Premium SSD) + IP publik statis | Beberapa dolar per bulan, tetap ditagih walau VM di-deallocate |
@@ -532,7 +536,7 @@ Pantau **Cost Management → Cost analysis** (scope RG) setiap beberapa hari.
 | `MissingSubscriptionRegistration` | Provider belum terdaftar | Langkah 1 |
 | `AuthorizationFailed … /subscriptions/2528cc63-…` atau *"… not found in subscription 'DTETI-LabIT'"* | CLI sedang memakai langganan yang salah (default bisa berpindah setelah `az login --tenant`) | `az account set --subscription "Azure for Students"`, lalu cek `az account show` |
 | **`715-123420`** *"Our system has detected this request as unusual activity…"* saat deploy model | Proteksi otomatis untuk langganan baru. Berlaku di level **langganan**, jadi membuat ulang resource tidak membantu | Jangan dicoba berulang. Buka tiket di **Help + support** (issue type *Subscription management*, gratis) dengan Tracking ID dan correlation ID dari **Activity log**. Kalau kotak pesan tiket terblokir, balas lewat email kasus |
-| `InsufficientQuota` | Kuota model 0 atau kurang | Turunkan TPM; STT pakai `whisper` (Standard); cek `az cognitiveservices usage list` |
+| `InsufficientQuota` | Kuota model 0 atau kurang | Turunkan kapasitas (whisper maks 3 di Free Tier); cek `az cognitiveservices usage list` |
 | `ServiceModelDeprecating` (`gpt-4o-mini 2024-07-18`) | Versi model tidak menerima deployment baru | Pakai `gpt-4.1-mini 2025-04-14` |
 | Halaman Quota: *"No deployments available"* | Default hanya menampilkan kuota yang sedang dipakai | Nyalakan **Show all** |
 | Project gagal dibuat: *managed identity must be enabled* | Resource dibuat tanpa `--assign-identity` | `az cognitiveservices account identity assign -g $RG -n $AI`, lalu ulangi |
@@ -542,7 +546,9 @@ Pantau **Cost Management → Cost analysis** (scope RG) setiap beberapa hari.
 
 | Gejala | Penyebab | Solusi |
 |---|---|---|
-| Mikrofon: *"Input suara sedang tidak tersedia"*; rute v1 audio → **404 `DeploymentNotFound`** padahal `stt` *Succeeded* | Rute audio v1 Azure belum melayani `gpt-4o-transcribe` | `AI_STT_API_VERSION=2024-10-21` di `.env`. Aplikasi lalu memakai rute per-deployment |
+| Mikrofon: *"Input suara sedang tidak tersedia"*; rute v1 audio → **404 `DeploymentNotFound`** padahal `stt` *Succeeded* | Rute audio v1 Azure belum melayani deployment transkripsi | `AI_STT_API_VERSION=2024-10-21` di `.env`. Aplikasi lalu memakai rute per-deployment |
+| Hasil suara berisi kata dari prompt (mis. `"UKT"`) atau kalimat yang tidak diucapkan; log `stt_ok` dengan `chars` sangat kecil | Deployment `stt` memakai `gpt-4o-transcribe`, yang mengembalikan isi prompt saat audio hening/tidak jelas | Ganti `stt` ke `whisper` (langkah 3). Uji rekaman dari HP, bukan mikrofon laptop yang noise-nya tinggi |
+| Mikrofon: *"Input suara sedang tidak tersedia"* saat beberapa orang merekam bersamaan | Rate limit whisper (kapasitas 3) habis → 429 | Tunggu sebentar; Free Tier tidak bisa menambah kuota |
 | Mikrofon: *"Input suara belum tersedia"* | `AI_STT_ENABLED` bukan `true`, atau env STT tidak valid (mis. `AI_STT_API_VERSION` bukan format tanggal) | Cek ketiga env STT, lalu `docker compose … up -d` |
 | Kalimat selalu jatuh ke form manual, log `ai_fallback` `code: "env"` | Env AI tidak ada atau salah ejaan | Cek `deploy/vm/.env`, lalu `up -d` |
 | 404 `DeploymentNotFound` di parse | Env berisi nama model | Isi **nama deployment** (`parse`, `stt`) |
@@ -622,7 +628,8 @@ Data langganan (bagian 1) dicek langsung dengan Azure CLI pada 27–29 Nov 2026.
 | Klaim | Sumber |
 |---|---|
 | Endpoint v1 `…/openai/v1/`, header `api-key`, `model` = nama deployment | Azure OpenAI v1 API |
-| Rute per-deployment `/openai/deployments/<nama>/audio/transcriptions?api-version=…`; klien `AzureOpenAI({ endpoint, apiKey, apiVersion, deployment })` | Whisper quickstart (Microsoft Learn); diuji langsung ke Foundry `centsible` |
+| Rute per-deployment `/openai/deployments/<nama>/audio/transcriptions?api-version=…`; klien `AzureOpenAI({ endpoint, apiKey, apiVersion, deployment })` | Whisper quickstart (Microsoft Learn); diuji langsung ke Foundry `centsible` dengan `whisper 001` (HTTP 200) |
+| Deployment memakai kapasitas sebagai rate limit; model dalam deployment tidak diganti di tempat (dibuat ulang) | *Manage Azure OpenAI quota*, *Working with models* |
 | Foundry resource (`--kind AIServices`) + project; `--assign-identity`, `--allow-project-management` | *Quickstart: create Foundry resources* |
 | Upgrade Azure OpenAI → Foundry mempertahankan endpoint dan kunci | *Upgrade from Azure OpenAI to Microsoft Foundry* |
 | `az cognitiveservices account deployment create … --sku-name GlobalStandard` | *Automate quota deployments* |

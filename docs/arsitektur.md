@@ -188,7 +188,7 @@ Prinsip ini diturunkan langsung dari rumusan masalah dan FR. Setiap keputusan te
 
 > **Catatan perubahan terhadap Breakdown:** Breakdown D menyebut rilis ke **Vercel** — ini tetap dipakai di **Fase 1 (development/preview)**, lihat [§0](#0-disclaimer--fase-awal-pengembangan). Untuk **target produksi**, hosting dipindah ke **Azure Container Apps** agar seluruh arsitektur cloud (aplikasi + AI) berada di Azure dan bisa memakai kredit *Azure for Students*. Fitur "link uji coba per PR" tetap ada di kedua fase (Vercel Preview Deployment → *revision* per PR di Azure, lihat [§9](#9-lingkungan-cicd--rilis)).
 >
-> **Realisasi Fase 2 (29 Nov 2026):** hosting jadi **Azure VM + Docker Compose + Caddy**, bukan Container Apps, dan tugas terjadwal memakai **GitHub Actions**. Alasannya: langganan Azure for Students memaksa Container Apps ke mode *Express* (tanpa Jobs dan managed identity level environment), dan ACR Tasks diblokir. AI tetap di Azure (**Microsoft Foundry**: `gpt-4.1-mini` dan `gpt-4o-transcribe`). Langkah lengkapnya: [Migrasi ke Azure](migrasi-azure.md).
+> **Realisasi Fase 2 (29 Nov 2026):** hosting jadi **Azure VM + Docker Compose + Caddy**, bukan Container Apps, dan tugas terjadwal memakai **GitHub Actions**. Alasannya: langganan Azure for Students memaksa Container Apps ke mode *Express* (tanpa Jobs dan managed identity level environment), dan ACR Tasks diblokir. AI tetap di Azure (**Microsoft Foundry**: `gpt-4.1-mini` dan `whisper`). Langkah lengkapnya: [Migrasi ke Azure](migrasi-azure.md).
 >
 > Tabel di atas adalah **kondisi target**. Di Fase 1, baris *AI (teks)* diganti Claude API / 9router, baris *AI (suara)* diganti Whisper lokal, dan baris *Hosting / Registry / Rahasia / Observabilitas* diganti Vercel.
 
