@@ -1,0 +1,10 @@
+{
+	email {$ACME_EMAIL}
+}
+
+# Sertifikat Let's Encrypt otomatis untuk DOMAIN (mis. centsible-ga.japaneast.cloudapp.azure.com).
+# Caddy meneruskan Host asli + X-Forwarded-Proto, yang dipakai requestOrigin() untuk redirect login.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}

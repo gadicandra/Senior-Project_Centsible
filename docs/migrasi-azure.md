@@ -4,7 +4,9 @@ title: Migrasi ke Azure (Fase 2)
 
 # Migrasi ke Azure (Fase 2): seluruh aplikasi di Azure
 
-Target migrasi ini adalah **Tingkat B**: aplikasi Next.js, cron mingguan, AI Parse (LLM), dan AI STT semuanya berjalan di Azure. Supabase tetap menjadi database dan auth.
+Target migrasi ini adalah **Tingkat B**: aplikasi Next.js, AI Parse (LLM), dan AI STT berjalan di Azure. Supabase tetap menjadi database dan auth.
+
+> **Hosting yang dipilih: Azure VM + Docker Compose (bagian 5A).** Container Apps (5.6–5.7 / 6.6–6.7) tetap didokumentasikan sebagai alternatif, tetapi di Azure for Students environment-nya dipaksa Express (tanpa jobs, tanpa managed identity, ACR Tasks diblokir). VM lebih sederhana: satu mesin, `docker compose`, HTTPS otomatis lewat Caddy.
 
 Migrasi dilakukan dalam **dua tahap** dengan langkah yang sama, hanya nilainya berbeda:
 
@@ -26,6 +28,7 @@ Setiap tahap bisa dikerjakan lewat salah satu dari dua alur yang hasilnya sama:
 3. [Persiapan repo (sekali)](#3-persiapan-repo-sekali)
 4. [Nilai per tahap](#4-nilai-per-tahap)
 5. [Alur Portal (web)](#5-alur-portal-web)
+   - [5A. Hosting di VM (disarankan)](#5a-hosting-di-vm-disarankan)
 6. [Alur Azure CLI](#6-alur-azure-cli)
 7. [Uji coba setelah deploy](#7-uji-coba-setelah-deploy)
 8. [Pindah ke produksi (Tahap 2) & cutover dari Vercel](#8-pindah-ke-produksi-tahap-2--cutover-dari-vercel)
@@ -115,7 +118,8 @@ Container Registry "centsibleacr…" ─► image centsible:<tag>
 | Keputusan | Pilihan | Alasan |
 |---|---|---|
 | Jenis resource AI | **Foundry resource** (`kind: AIServices`) + satu *project* | Tipe utama Microsoft untuk resource baru. Tetap punya endpoint `https://<nama>.openai.azure.com/openai/v1/`, jadi env Centsible sama. Azure OpenAI resource biasa (`kind: OpenAI`) masih jalan, tetapi hanya bisa dibuka di Foundry *(classic)*, bukan portal Foundry baru |
-| Hosting aplikasi | **Azure Container Apps**, environment **standar (workload profiles, plan Consumption)** di `japaneast`, **bukan Express** | Satu region dengan Supabase; aplikasi sangat sering bolak-balik ke database |
+| Hosting aplikasi | **Azure VM** (Ubuntu 24.04, B2ats v2 / B1s) + **Docker Compose** + **Caddy** (HTTPS Let's Encrypt) di `japaneast`. Alternatif: Container Apps | Kendali penuh, tanpa batasan Express. B1s/B2ats v2 termasuk layanan gratis 750 jam/bulan selama 12 bulan untuk akun yang berhak. Image dibangun langsung di VM, jadi **ACR tidak perlu** |
+| Hosting (alternatif) | **Azure Container Apps**, environment **standar (workload profiles, plan Consumption)** di `japaneast`, **bukan Express** | Satu region dengan Supabase; aplikasi sangat sering bolak-balik ke database |
 | Region Azure OpenAI | Tahap 1 **`uaenorth`**, Tahap 2 **`southindia`** | Satu-satunya region yang (diizinkan dan) punya model parse **dan** STT, jadi cukup satu resource dan satu kunci. Tambahan latensi ±100–200 ms, jauh di bawah timeout 8 detik |
 | Model parse | **`gpt-4.1-mini` 2025-04-14**, Global Standard | Bukan model *reasoning*, jadi `temperature`/`max_tokens` di kode tetap valid; mendukung *structured outputs* |
 | Model STT | **`gpt-4o-transcribe` 2025-03-20**, Global Standard (cadangan `whisper` Standard) | Satu-satunya model transkripsi GPT yang **punya kuota** di Free Tier (400K TPM; `gpt-4o-mini-transcribe` = 0). Lebih akurat dari Whisper untuk bahasa campuran, dan menerima `language`, `prompt`, `response_format` yang sama, jadi kode tidak berubah |
@@ -348,7 +352,104 @@ Ikuti dari atas ke bawah. Langkah bertanda **[T1]** hanya untuk Tahap 1, **[T2]*
 2. Gagal karena kuota → deploy **`whisper`** (Deployment type **Standard**) dengan nama sama `stt`.
 3. Uji dengan curl di [7.1](#71-uji-ai-langsung).
 
-### 5.6 Container Registry & build image
+### 5A. Hosting di VM (disarankan)
+
+Berkas siap pakai di repo: `deploy/vm/compose.yaml` (app + Caddy), `deploy/vm/Caddyfile`, `deploy/vm/cloud-init.yaml` (Docker + swap + update keamanan otomatis). Langkah 5.6–5.7 (ACR & Container App) **tidak dipakai** di jalur ini.
+
+**5A.1 Daftarkan provider (T1, sekali)**
+Portal → Subscriptions → *Azure for Students* → **Resource providers** → Register `Microsoft.Compute` dan `Microsoft.Network`. CLI:
+```bash
+az account set --subscription "Azure for Students"
+az provider register -n Microsoft.Compute --wait
+az provider register -n Microsoft.Network --wait
+```
+
+**5A.2 Buat VM**
+
+*Portal:* **Virtual machines → Create → Azure virtual machine**
+- Resource group `rg-centsible` · Name `vm-centsible` · Region **Japan East** · Image **Ubuntu Server 24.04 LTS (x64)**
+- Size **Standard_B2ats_v2** (2 vCPU, 1 GiB, gratis 750 jam/bulan bila berhak) atau **Standard_B2s** (4 GiB, berbayar, lebih lega untuk build). Kalau kuota/ukuran tidak tersedia, pilih B-series lain yang muncul.
+- Authentication **SSH public key** · Username `azureuser` · *Generate new key pair* (unduh `.pem`, simpan baik-baik)
+- Inbound ports: **SSH (22)**, **HTTP (80)**, **HTTPS (443)**
+- Tab **Advanced → Custom data**: tempel isi `deploy/vm/cloud-init.yaml`
+- Tab **Networking**: Public IP baru (Standard, static) → setelah dibuat, buka Public IP → **Configuration → DNS name label** `centsible-ga` → domain jadi `centsible-ga.japaneast.cloudapp.azure.com`
+- Tag `app=centsible env=trial` → **Review + create**
+
+*CLI* (dari root repo):
+```bash
+az vm create -g rg-centsible -n vm-centsible -l japaneast \
+  --image Ubuntu2404 --size Standard_B2ats_v2 \
+  --admin-username azureuser --generate-ssh-keys \
+  --public-ip-sku Standard --public-ip-address-dns-name centsible-ga \
+  --custom-data deploy/vm/cloud-init.yaml \
+  --tags app=centsible env=trial
+az vm open-port -g rg-centsible -n vm-centsible --port 80,443 --priority 900
+az vm show -d -g rg-centsible -n vm-centsible --query "{ip:publicIps, fqdn:fqdns}" -o table
+```
+`--generate-ssh-keys` memakai/membuat `~/.ssh/id_rsa`. Port 22 dibuka otomatis; untuk lebih aman, batasi sumbernya ke IP kamu di NSG (Portal → VM → **Networking** → aturan SSH → *Source* = *My IP address*).
+
+**5A.3 Siapkan aplikasi di VM**
+```bash
+ssh azureuser@centsible-ga.japaneast.cloudapp.azure.com
+cloud-init status --wait            # tunggu Docker selesai terpasang (±3–5 menit)
+docker version                      # kalau "permission denied", logout lalu ssh lagi
+
+git clone https://github.com/gadicandra/Senior-Project_Centsible.git ~/centsible
+cd ~/centsible
+nano deploy/vm/.env                 # isi seperti contoh di bawah
+chmod 600 deploy/vm/.env
+```
+Isi `deploy/vm/.env` (file ini di-ignore git, **jangan di-commit**):
+```env
+DOMAIN=centsible-ga.japaneast.cloudapp.azure.com
+ACME_EMAIL=<email kamu>
+
+NEXT_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_…
+DATABASE_URL=<connection string pooler>
+SUPABASE_SECRET_KEY=sb_secret_…
+
+AI_TEXT_PROVIDER=openai-compatible
+AI_TEXT_BASE_URL=https://centsible.openai.azure.com/openai/v1/
+AI_TEXT_MODEL=parse
+AI_TEXT_API_KEY=<KEY 1 Foundry>
+
+AI_STT_ENABLED=true
+AI_STT_BASE_URL=https://centsible.openai.azure.com/
+AI_STT_MODEL=stt
+AI_STT_API_KEY=<KEY 1 Foundry>
+AI_STT_API_VERSION=2024-10-21
+
+AI_DRAFT_SECRET=<openssl rand -base64 32>
+AI_PARSE_DAILY_LIMIT=100
+CRON_SECRET=<openssl rand -hex 24>
+```
+> Tulis nilai **tanpa tanda kutip** (Docker `env_file` tidak membuang kutip). `AI_STT_API_VERSION` wajib untuk Azure, karena rute audio v1 menjawab 404 (lihat Masalah umum).
+
+**5A.4 Jalankan**
+```bash
+docker compose -f deploy/vm/compose.yaml up -d --build      # build pertama ±5–10 menit di B-series
+docker compose -f deploy/vm/compose.yaml ps                 # app "healthy", caddy "running"
+docker compose -f deploy/vm/compose.yaml logs -f caddy      # tunggu "certificate obtained successfully"
+curl -s https://centsible-ga.japaneast.cloudapp.azure.com/api/health
+```
+Caddy meminta sertifikat Let's Encrypt otomatis begitu port 80/443 terbuka dan DNS label aktif.
+
+**5A.5 Login & cron**
+1. Supabase → **Authentication → URL Configuration → Redirect URLs** → tambahkan `https://centsible-ga.japaneast.cloudapp.azure.com/**`.
+2. GitHub → variable `APP_URL` = `https://centsible-ga.japaneast.cloudapp.azure.com`, secret `CRON_SECRET` = nilai di `.env` VM (5.8).
+
+**5A.6 Update versi**
+```bash
+ssh azureuser@centsible-ga.japaneast.cloudapp.azure.com
+cd ~/centsible && git pull
+docker compose -f deploy/vm/compose.yaml up -d --build
+docker image prune -f
+```
+
+**5A.7 Hemat kredit:** `az vm deallocate -g rg-centsible -n vm-centsible` saat tidak dipakai (tidak ditagih compute; disk & IP statis tetap kecil), `az vm start …` untuk menyalakan lagi.
+
+### 5.6 Container Registry & build image (alternatif Container Apps)
 
 1. Cari **Container registries → Create** → resource group dari tabel 4, Registry name dari tabel 4, Location **Japan East**, Pricing plan **Basic** → **Review + create → Create**.
 2. Buka registry → **Settings → Access keys** → aktifkan **Admin user**.
@@ -369,7 +470,7 @@ Ikuti dari atas ke bawah. Langkah bertanda **[T1]** hanya untuk Tahap 1, **[T2]*
 
 > **Alternatif tanpa Docker lokal (hanya bila ACR Tasks diizinkan):** Cloud Shell → `az acr build -r <registry> -t centsible:v1 --build-arg … https://github.com/gadicandra/Senior-Project_Centsible.git#main`. Di Azure for Students perintah ini gagal dengan `TasksOperationsNotAllowed`.
 
-### 5.7 Container App (aplikasi) — lewat CLI
+### 5.7 Container App (aplikasi) — lewat CLI (alternatif)
 
 Bagian ini sengaja memakai CLI (Cloud Shell atau terminal dari root repo), karena di Azure for Students portal membuat environment **Express** dan tidak menawarkan *Admin credentials* untuk ACR. Langkah lain (5.8 dst.) boleh tetap lewat portal.
 
@@ -798,6 +899,10 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
 | CLI membuat environment dengan log `azure-monitor` padahal tidak diminta | Default `--logs-destination` berubah sejak Azure CLI 2.93 | Tulis `--logs-destination log-analytics` secara eksplisit |
 | Perintah `az` ke resource T1 menghasilkan `AuthorizationFailed` di scope `/subscriptions/2528cc63-…` | CLI sedang menunjuk langganan **DTETI-LabIT** (default berpindah setelah `az login --tenant`) | `az account set --subscription "Azure for Students"` atau tambahkan `--subscription` di setiap perintah |
 | `bash: ref: No such file or directory` lalu `pull access denied for centsible` | Placeholder `<ref>` ikut tersalin; bash membacanya sebagai redirect | Ganti semua `<…>` beserta kurungnya, atau pakai `env_val` dari `.env.local` (bagian 3) |
+| VM: `docker: permission denied` | Grup `docker` baru berlaku setelah login ulang | `exit`, lalu `ssh` lagi |
+| VM: build berhenti / `Killed` saat `pnpm build` | RAM 1 GiB habis | Pastikan swap 2 GB aktif (`swapon --show`; dari cloud-init), atau pakai Standard_B2s |
+| VM: Caddy gagal sertifikat (`challenge failed`, timeout) | Port 80/443 belum dibuka, atau DNS label belum diatur | `az vm open-port … --port 80,443`; cek `nslookup <domain>` mengarah ke IP VM |
+| VM: login Google kembali ke Vercel | Redirect URL Supabase belum berisi domain VM | 5A.5 langkah 1 |
 | `RequestDisallowedByPolicy` (T1) | Region di luar daftar policy Students | Pakai `japaneast` / `uaenorth` |
 | `MissingSubscriptionRegistration` (T1) | Resource provider belum terdaftar | 5.1 langkah 3 / 6.1 |
 | `AuthorizationFailed` di level langganan (T2) | Akses DTETI-LabIT hanya di RG | Selalu pakai `-g Resource_Group_25-27`; jangan buat RG baru |
@@ -825,6 +930,7 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
 
 - **Rollback aplikasi:** arahkan pengguna kembali ke URL Vercel, kembalikan blok `crons` di `vercel.json`, dan nonaktifkan workflow *Ringkasan mingguan* (Actions → … → **Disable workflow**) supaya tidak memanggil URL Azure. Data pengguna tetap di Supabase, jadi tidak ada yang hilang.
 - **Rollback versi di Container Apps:** Container App → **Revisions and replicas** → aktifkan revisi lama, atau `az containerapp update --image …:<tag-lama>`.
+- **VM:** `az vm delete -g rg-centsible -n vm-centsible --yes`, lalu hapus disk, NIC, IP publik, dan NSG yang tersisa (`az resource list -g rg-centsible -o table`). Atau hapus seluruh `rg-centsible`.
 - **Hapus Tahap 1 (Azure for Students):**
   - Portal: Resource groups → `rg-centsible` → **Delete resource group**.
   - CLI: `az group delete -n rg-centsible --yes`, lalu `az cognitiveservices account purge -g rg-centsible -n <nama> -l uaenorth` kalau nama Foundry resource ingin dipakai lagi (resource yang dihapus masuk *soft-delete* 48 jam).
@@ -871,6 +977,9 @@ Data langganan (bagian 1) dari Azure CLI pada 27 Nov 2026. Klaim lain dicek ke M
 | Environment bawaan = workload profiles; `--logs-destination` bawaan berubah ke `azure-monitor` di CLI 2.93 | ✅ | `az containerapp env create --help` (CLI 2.93) |
 | Express mendukung image privat dengan **username/password**, tetapi tidak mendukung managed identity level environment / system-assigned | ✅ | *Azure Container Apps express overview*; pesan `ExpressEnvironmentManagedIdentityNotSupported` |
 | Kuota gratis Container Apps (180K vCPU-s, 360K GiB-s, 2 juta request) | ✅ | Container Apps billing |
+| VM gratis 750 jam/bulan (B1s, B2pts v2, B2ats v2) selama 12 bulan untuk akun yang berhak | ✅ | *Create services included with Azure free account* |
+| `az vm create --custom-data` (cloud-init), `az vm open-port` | ✅ | *Automate VM deployment with cloud-init*, *Secure web server tutorial* |
+| Caddy: `{$DOMAIN}` env di alamat situs, `email` global, image `caddy:2.11.7-alpine` dengan volume `/data` `/config` | ✅ | Caddyfile docs, caddy-docker |
 | Budget di scope resource group | ✅ | Cost Management budgets |
 
 Kuota, region, dan tanggal pensiun bisa berubah. Cek ulang dengan `az cognitiveservices model list` sebelum migrasi.
