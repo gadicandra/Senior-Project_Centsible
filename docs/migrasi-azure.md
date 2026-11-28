@@ -371,8 +371,11 @@ Ikuti dari atas ke bawah. Langkah bertanda **[T1]** hanya untuk Tahap 1, **[T2]*
 
 1. Cari **Container Apps → Create**.
 2. **Basics:** resource group dari tabel 4 · Name `centsible` · Region **Japan East** · Container Apps environment **Create new** → `cae-centsible`.
-   - **Jangan pilih Express.** Pada dialog environment, pilih tipe **Workload profiles** (plan *Consumption*). Express tidak mendukung Container Apps jobs (5.8) dan menolak tujuan log Azure Monitor (`ExpressAzureMonitorLogDestNotSupported`).
-   - Tab **Monitoring/Logging**: pilih **Log Analytics** → workspace `law-centsible` (5.3a). Jangan pilih *Azure Monitor*.
+   - Dialog *Create Container Apps environment* yang benar punya tab **Basics · Workload profiles · Monitoring · Networking**. Tidak ada pilihan "environment type"; adanya tab *Workload profiles* berarti ini environment standar. Kalau yang muncul dialog **Express** (tanpa tab itu), batalkan: Express tidak mendukung Container Apps jobs (5.8) dan menolak log Azure Monitor (`ExpressAzureMonitorLogDestNotSupported`).
+   - **Basics:** Zone redundancy **Disabled**.
+   - **Workload profiles:** biarkan. Profil **Consumption** bawaan tampil abu-abu/tidak bisa diklik karena tidak bisa dihapus; itu normal. Jangan tambah profil Dedicated (berbayar per node).
+   - **Monitoring:** Logs destination **Log Analytics** → `law-centsible` (atau **Create new** bila belum dibuat di 5.3a). Jangan pilih *Azure Monitor*.
+   - **Networking:** bawaan (tanpa VNet sendiri).
 3. **Container:** hapus centang *Use quickstart image*.
    - Image source **Azure Container Registry** → registry, Image `centsible`, Tag hasil push di 5.6
    - Authentication **Admin credentials**
