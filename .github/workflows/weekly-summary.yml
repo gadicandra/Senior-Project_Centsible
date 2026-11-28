@@ -1,0 +1,31 @@
+name: Ringkasan mingguan
+
+# Pengganti Container Apps Job: langganan Azure for Students hanya mengizinkan environment Express,
+# yang tidak mendukung jobs. Endpoint idempoten, jadi run ganda/terlambat aman.
+on:
+  schedule:
+    - cron: '0 23 * * 0' # UTC = Senin 06:00 WIB; jadwal GitHub bisa terlambat beberapa menit
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: weekly-summary
+  cancel-in-progress: false
+
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - name: Panggil /api/cron/weekly
+        run: |
+          if [ -z "$CRON_SECRET" ] || [ -z "$APP_URL" ]; then
+            echo "::notice::Secret CRON_SECRET / variable APP_URL belum diisi — dilewati."
+            exit 0
+          fi
+          curl -fsS --retry 3 --retry-all-errors --max-time 300 \
+            -H "Authorization: Bearer $CRON_SECRET" "${APP_URL%/}/api/cron/weekly"

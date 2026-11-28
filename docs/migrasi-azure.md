@@ -108,7 +108,7 @@ Browser ─► Container App "centsible" (japaneast) ──► Supabase (Tokyo)
                         ├─ deployment "parse"  (gpt-4.1-mini)       ◄── juga dipakai ringkasan mingguan
                         └─ deployment "stt"    (gpt-4o-transcribe)
 
-Container Apps Job "job-weekly" (cron 0 23 * * 0 UTC = Senin 06:00 WIB) ─► https://<centsible>/api/cron/weekly
+GitHub Actions "Ringkasan mingguan" (cron 0 23 * * 0 UTC = Senin 06:00 WIB) ─► https://<centsible>/api/cron/weekly
 Container Registry "centsibleacr…" ─► image centsible:<tag>
 ```
 
@@ -124,8 +124,8 @@ Container Registry "centsibleacr…" ─► image centsible:<tag>
 | Rahasia | **Container Apps secrets** + `secretref:` | Nilai rahasia tidak tampil di konfigurasi. Key Vault bisa ditambahkan nanti |
 | Autentikasi ke Foundry | **API key** (KEY 1) untuk sekarang; target berikutnya **keyless (Entra ID + managed identity)** | Kode Centsible baru mendukung API key. Keyless butuh perubahan kode dan *role assignment*; lihat bagian 2.1 |
 | Observabilitas | Satu **Log Analytics workspace** untuk Foundry (diagnostic settings) dan Container Apps | Semua log permintaan AI dan aplikasi bisa dicari di satu tempat |
-| Tipe environment | **Workload profiles** (bawaan), bukan **Express** | Express tidak mendukung **Container Apps jobs** (cron mingguan), Azure Monitor logging, system-assigned identity, dan custom domain |
-| Cron | **Container Apps Job** terjadwal yang memanggil `/api/cron/weekly` dengan `CRON_SECRET` | Endpoint yang sama dengan Vercel Cron; idempoten |
+| Tipe environment | Diminta **workload profiles** lewat CLI; di Azure for Students hasilnya tetap diperlakukan sebagai **Express** | Express tidak mendukung Container Apps jobs, Azure Monitor logging, system-assigned identity, dan custom domain. Aplikasi web tetap jalan normal |
+| Cron | **GitHub Actions `schedule`** (`.github/workflows/weekly-summary.yml`) yang memanggil `/api/cron/weekly` dengan `CRON_SECRET` | Container Apps Job ditolak di environment Express (`ExpressEnvironmentResourceNotSupported`). GitHub Actions gratis, ada di repo, bisa dijalankan manual. Endpoint idempoten, jadi jadwal yang terlambat beberapa menit tidak masalah |
 
 ### 2.1 Best practice Foundry yang diterapkan
 
@@ -258,7 +258,8 @@ Nama Foundry resource dipakai sebagai subdomain (`<nama>.openai.azure.com`) sehi
 | Foundry project | `centsible` | `centsible` |
 | Container Registry | `centsibletrial<angka>` (Japan East, Basic) | `centsibleacr<angka>` (Japan East, Basic) |
 | Container Apps environment | `cae-centsible` (Japan East) | `cae-centsible` (Japan East) |
-| Container App / Job | `centsible` / `job-weekly` | `centsible` / `job-weekly` |
+| Container App | `centsible` | `centsible` |
+| Cron | GitHub Actions, variable `APP_URL` = URL T1 | GitHub Actions, variable `APP_URL` = URL T2 |
 | Supabase | Project **dev** | Project **production** |
 | Min replicas aplikasi | `0` (hemat kredit; permintaan pertama ±beberapa detik) | `1` (tanpa *cold start*) |
 
@@ -456,16 +457,17 @@ curl -s $APP/api/health                            # {"status":"ok",...}
 unset DB_URL SB_SECRET DRAFT CRON AI_KEY ACR_PASS LKEY
 ```
 
-### 5.8 Cron ringkasan mingguan
+### 5.8 Cron ringkasan mingguan (GitHub Actions)
 
-1. Cari **Container App Jobs → Create** → resource group dari tabel 4 · Name `job-weekly` · Region Japan East · environment `cae-centsible`.
-2. **Trigger type:** Scheduled · Cron expression `0 23 * * 0` (dievaluasi dalam **UTC** = Senin 06:00 WIB).
-3. **Container:** Image source *Docker Hub or other registries* · Public · Registry `docker.io` · Image `curlimages/curl:8.11.1` · 0.25 CPU / 0.5 Gi
-   - **Command override:** `/bin/sh`
-   - **Arguments override:** `-c, curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/weekly"`
-   - Env `APP_URL` = hasil `echo $APP` di 5.7 d
-4. **Create**. Lalu job → **Settings → Secrets → Add** `cron-secret`, dan **Configuration → Containers → Edit** → env `CRON_SECRET` = *Reference a secret* `cron-secret`.
-5. Job → **Run now** → **Execution history** harus *Succeeded*.
+Container Apps Job **tidak bisa dipakai**: di Azure for Students environment diperlakukan sebagai Express dan pembuatan job ditolak (`ExpressEnvironmentResourceNotSupported`). Cron dipindah ke GitHub Actions; workflow-nya sudah ada di repo: `.github/workflows/weekly-summary.yml` (jadwal `0 23 * * 0` UTC = Senin 06:00 WIB, bisa juga dijalankan manual).
+
+1. GitHub → repo → **Settings → Secrets and variables → Actions**:
+   - Tab **Secrets → New repository secret**: `CRON_SECRET` = nilai yang **sama** dengan secret `cron-secret` di Container App.
+   - Tab **Variables → New repository variable**: `APP_URL` = URL Container App (hasil `echo $APP` di 5.7 d), tanpa `/` di akhir.
+2. **Actions → Ringkasan mingguan → Run workflow** (branch `main`).
+3. Run harus hijau dan log curl berisi JSON `{"users":…,"created":…,"ai":…}`. Kalau secret/variable belum diisi, run tetap hijau dengan notice *"dilewati"*.
+
+> Jadwal GitHub Actions dievaluasi dalam UTC dan bisa terlambat beberapa menit saat antrean ramai. Workflow terjadwal di repo publik dinonaktifkan GitHub setelah **60 hari tanpa aktivitas repo**; aktifkan lagi dari tab Actions bila itu terjadi.
 
 ### 5.9 Supabase & budget
 
@@ -653,18 +655,16 @@ echo $APP
 
 > Tanda kutip tunggal `'…'` mencegah shell mengubah karakter khusus di rahasia. Perintah ini tersimpan di riwayat shell; jalankan `history -c` setelahnya kalau memakai laptop bersama.
 
-### 6.8 Cron ringkasan mingguan
+### 6.8 Cron ringkasan mingguan (GitHub Actions)
 
+Sama seperti 5.8, dengan GitHub CLI dari root repo:
 ```bash
-az containerapp job create -g $RG -n job-weekly --environment cae-centsible \
-  --trigger-type Schedule --cron-expression "0 23 * * 0" \
-  --replica-timeout 300 --replica-retry-limit 1 --parallelism 1 --replica-completion-count 1 \
-  --image curlimages/curl:8.11.1 --cpu 0.25 --memory 0.5Gi \
-  --secrets cron-secret='<CRON_SECRET>' --env-vars CRON_SECRET=secretref:cron-secret APP_URL=$APP \
-  --command "/bin/sh" --args "-c" 'curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/weekly"'
-
-az containerapp job start -g $RG -n job-weekly
-az containerapp job execution list -g $RG -n job-weekly -o table      # Succeeded
+read -rsp "CRON_SECRET (sama dengan di Container App): " CRON; echo
+gh secret set CRON_SECRET --body "$CRON"; unset CRON
+gh variable set APP_URL --body "$APP"
+gh workflow run weekly-summary.yml --ref main
+sleep 10; gh run list --workflow weekly-summary.yml --limit 1
+gh run view --log $(gh run list --workflow weekly-summary.yml --limit 1 --json databaseId -q '.[0].databaseId') | tail -5
 ```
 
 ### 6.9 Supabase & budget
@@ -719,7 +719,7 @@ curl -s ${AI_URL}audio/transcriptions -H "api-key: $AI_KEY" \
 3. **Uji** seperti bagian 7 di URL Container App produksi.
 4. **Cutover:**
    - Bagikan URL Container App produksi ke pengguna uji coba (#37).
-   - **Matikan Vercel Cron** supaya ringkasan tidak dibuat dua kali: PR yang menghapus blok `crons` dari `vercel.json`. Vercel boleh tetap hidup sebagai cadangan selama 1–2 minggu.
+   - **Matikan Vercel Cron** supaya hanya satu penjadwal yang aktif: PR yang menghapus blok `crons` dari `vercel.json`. Cron mingguan sekarang lewat GitHub Actions; ubah variable `APP_URL` ke URL produksi. Vercel boleh tetap hidup sebagai cadangan selama 1–2 minggu.
    - (Opsional) domain kustom: Container App → **Networking → Custom domains** → *Add custom domain* dengan sertifikat terkelola; tambahkan juga ke Redirect URL Supabase.
 5. **Matikan Tahap 1** untuk menghemat kredit (bagian 12).
 6. Tutup issue **#28** (suara) dan **#32** (ringkasan AI) dengan hasil uji.
@@ -762,7 +762,7 @@ Foundry punya dua kunci supaya rotasi tanpa downtime:
 | `gpt-4.1-mini` (parse + ringkasan) | ±1–2 ribu token per kalimat; ratusan kalimat per hari tetap < ±US$1/hari |
 | `gpt-4o-transcribe` | Per durasi audio; rekaman ≤ 30 detik → sangat kecil |
 | Container Apps | Gratis per langganan per bulan: 180.000 vCPU-detik, 360.000 GiB-detik, 2 juta request. Aplikasi 0,5 vCPU min 1 replika melewati kuota gratis setelah ±4 hari; min 0 (T1) hampir gratis |
-| Job mingguan | Beberapa detik per minggu → praktis gratis |
+| Cron mingguan (GitHub Actions) | Gratis (repo publik) |
 | ACR Basic | Beberapa dolar per bulan |
 | Log Analytics (dibuat otomatis oleh environment) | Per GB log; kecil untuk trafik uji coba |
 
@@ -806,7 +806,9 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
 | 400 `unsupported_parameter` (`max_tokens`/`temperature`) | Deployment memakai model *reasoning* (`gpt-5*`, `o*`) | Pakai `gpt-4.1-mini`. Kalau harus GPT-5: di `src/server/ai/providers/openai-compatible.ts` dan `src/server/ai/weekly.ts` ganti `max_tokens` → `max_completion_tokens` (±2000), hapus `temperature`, tambah `reasoning_effort` (`"minimal"` untuk `gpt-5-mini`, `"none"` untuk 5.1+), lalu `pnpm eval:ai` |
 | 401 dari AI | Kunci salah / secret `ai-key` kosong | Perbarui secret, lalu restart revisi |
 | 429 | TPM deployment habis | Naikkan rate limit (Foundry → Deployments → Edit) atau tunggu 1 menit |
-| Cron job *Failed* | `APP_URL` salah atau `CRON_SECRET` beda dengan aplikasi | Samakan secret; `az containerapp job execution list` |
+| Workflow *Ringkasan mingguan* merah: `curl: (22) … 401` | `CRON_SECRET` di GitHub beda dengan secret `cron-secret` di Container App | Samakan nilainya (`gh secret set CRON_SECRET`) |
+| Workflow merah: `Could not resolve host` / 404 | Variable `APP_URL` salah | Isi URL Container App tanpa `/` di akhir |
+| **`ExpressEnvironmentResourceNotSupported`** *"'Job' resources are not supported on express environments"* (T1, 28 Nov 2026) | Environment dibuat dengan `--enable-workload-profiles true` dan menampilkan profil Consumption, tetapi langganan tetap memperlakukannya sebagai **Express** | Jangan pakai Container Apps Job; cron lewat GitHub Actions (5.8 / 6.8) |
 | Permintaan pertama lambat (T1) | Min replicas 0 (*cold start*) | Wajar untuk uji coba; T2 memakai min 1 |
 | Resource berhenti mendadak (T1) | Kredit Students habis | Cek saldo di https://www.microsoftazuresponsorships.com/balance |
 
@@ -814,7 +816,7 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
 
 ## 12. Rollback & bersih-bersih
 
-- **Rollback aplikasi:** arahkan pengguna kembali ke URL Vercel dan kembalikan blok `crons` di `vercel.json`. Data pengguna tetap di Supabase, jadi tidak ada yang hilang.
+- **Rollback aplikasi:** arahkan pengguna kembali ke URL Vercel, kembalikan blok `crons` di `vercel.json`, dan nonaktifkan workflow *Ringkasan mingguan* (Actions → … → **Disable workflow**) supaya tidak memanggil URL Azure. Data pengguna tetap di Supabase, jadi tidak ada yang hilang.
 - **Rollback versi di Container Apps:** Container App → **Revisions and replicas** → aktifkan revisi lama, atau `az containerapp update --image …:<tag-lama>`.
 - **Hapus Tahap 1 (Azure for Students):**
   - Portal: Resource groups → `rg-centsible` → **Delete resource group**.
@@ -823,7 +825,6 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
   - Portal: `Resource_Group_25-27` → centang resource Centsible → **Delete**.
   - CLI:
     ```bash
-    az containerapp job delete -g $RG -n job-weekly --yes
     az containerapp delete -g $RG -n centsible --yes
     az containerapp env delete -g $RG -n cae-centsible --yes
     az acr delete -g $RG -n $ACR --yes
@@ -855,7 +856,8 @@ Data langganan (bagian 1) dari Azure CLI pada 27 Nov 2026. Klaim lain dicek ke M
 | Reasoning models: `max_completion_tokens`, tanpa `temperature` | ✅ | *Reasoning models* |
 | `--registry-identity system` membuat role assignment `AcrPull`; alternatif `--registry-username/--registry-password` | ✅ | Container Apps image pull / `az containerapp create` |
 | Portal Container Apps: image dari ACR, Ingress target port, Secrets + *Reference a secret* | ✅ | Container Apps quickstart (portal), Manage secrets |
-| Jobs `--trigger-type Schedule`, cron dalam **UTC**, `job start`, `execution list` | ✅ | *Jobs in Azure Container Apps* |
+| Jobs `--trigger-type Schedule`, cron dalam **UTC** | ✅, tetapi **tidak tersedia** di environment Express (dialami di Azure for Students) | *Jobs in Azure Container Apps*; *express overview* |
+| GitHub Actions `on.schedule` (POSIX cron, UTC) + `workflow_dispatch` | ✅ | GitHub Actions docs (dirujuk Microsoft Learn) |
 | `az acr build` dari URL GitHub (`…git#main`) dan dari folder lokal | ✅ (tidak tersedia di Azure for Students) | ACR Tasks quickstart |
 | Build lokal lalu `az acr login` + `docker push` | ✅ | ACR push/pull quickstart |
 | Express **tidak mendukung** Container Apps jobs, Azure Monitor logging, system-assigned identity, custom domain | ✅ | *Azure Container Apps express overview* |
