@@ -382,10 +382,15 @@ ACR=centsibletrial1; AI=centsible
 # ACR=<nama-registry-T2>; AI=centsible-ai-ga-prod
 
 LOC=japaneast
-TAG=$(git rev-parse --short HEAD)                  # tag yang sudah di-push di 5.6
 AI_URL=https://$AI.openai.azure.com/openai/v1/
 az account set --subscription "$S"
+az account show --query name -o tsv               # WAJIB keluar nama langganan tahap ini
+
+# Tag image diambil dari ACR (yang benar-benar sudah di-push), bukan dari HEAD git
+TAG=$(az acr repository show-tags -n $ACR --repository centsible --orderby time_desc --top 1 -o tsv)
+echo "TAG=$TAG"                                   # tidak boleh kosong
 ```
+> Jalankan langkah a–e di **satu sesi terminal**. Kalau `$S` kosong (blok lain/terminal baru), perintah jatuh ke langganan default dan gagal dengan `AuthorizationFailed`.
 
 **b. Nilai publik dari `.env.local`, rahasia diketik tanpa tampil di layar:**
 ```bash
@@ -438,6 +443,7 @@ az containerapp create -g $RG -n centsible --environment cae-centsible \
 
 APP=https://$(az containerapp show -g $RG -n centsible --query properties.configuration.ingress.fqdn -o tsv)
 echo $APP
+az containerapp show -g $RG -n centsible --query "{state:properties.provisioningState, running:properties.runningStatus}"
 curl -s $APP/api/health                            # {"status":"ok",...}
 ```
 
@@ -590,7 +596,7 @@ az cognitiveservices account deployment list -g $RG -n $AI \
 
 ```bash
 az acr create -g $RG -n $ACR -l $APP_LOC --sku Basic --admin-enabled true --tags app=centsible env=$ENV
-TAG=$(git rev-parse --short HEAD)
+TAG=$(git rev-parse --short HEAD)                 # dipakai untuk build ini; langkah berikut membaca tag dari ACR
 
 # Build di laptop + push (jalan di semua langganan)
 docker build -t $ACR.azurecr.io/centsible:$TAG \
@@ -781,6 +787,8 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
 | **`ExpressEnvironmentManagedIdentityNotSupported`** *"Environment-level managed identity is not supported for environment … on express environments"* (T1, 28 Nov 2026) | Portal membuat environment **Express**, dan registry diatur dengan Authentication *Managed identity* (`identity: system-environment`) | Buat environment dan app lewat CLI (5.7), registry dengan username/password ACR |
 | Opsi Authentication **Admin credentials** tidak muncul di tab Container | Portal hanya menawarkan managed identity untuk sumber *Azure Container Registry* | Buat app lewat CLI (5.7) dengan `--registry-username/--registry-password` |
 | Dialog environment menampilkan tab *Workload profiles* tetapi hasilnya Express | Perilaku portal di langganan Azure for Students | Cek `az containerapp env show … --query properties.workloadProfiles`; bila gagal/Express, buat environment lewat CLI (5.7 c) |
+| `AuthorizationFailed … listKeys/action … /subscriptions/2528cc63-…/resourceGroups/rg-centsible/…` dan *"centsibletrial1 … could not be found in subscription 'DTETI-LabIT'"* (28 Nov 2026) | Perintah T1 berjalan di langganan default **DTETI-LabIT**; `az account set` tidak ikut dijalankan atau `$S` kosong di terminal baru | Jalankan 5.7 a di sesi yang sama dan pastikan `az account show` = *Azure for Students*; atau `az account set --subscription "Azure for Students"` sekali |
+| `BuildFailed: The container image '<acr>.azurecr.io/centsible:<tag>' was not found in the registry` lalu `{"error":"The app is provisioning…"}` (28 Nov 2026) | Tag dari `git rev-parse HEAD` berbeda dengan tag yang di-push (HEAD maju setelah `git pull`) | `az containerapp update -g $RG -n centsible --image <acr>.azurecr.io/centsible:<tag-yang-ada>`; cek tag dengan `az acr repository show-tags -n <acr> --repository centsible -o table`. Ambil `TAG` dari ACR (5.7 a) |
 | CLI membuat environment dengan log `azure-monitor` padahal tidak diminta | Default `--logs-destination` berubah sejak Azure CLI 2.93 | Tulis `--logs-destination log-analytics` secara eksplisit |
 | Perintah `az` ke resource T1 menghasilkan `AuthorizationFailed` di scope `/subscriptions/2528cc63-…` | CLI sedang menunjuk langganan **DTETI-LabIT** (default berpindah setelah `az login --tenant`) | `az account set --subscription "Azure for Students"` atau tambahkan `--subscription` di setiap perintah |
 | `bash: ref: No such file or directory` lalu `pull access denied for centsible` | Placeholder `<ref>` ikut tersalin; bash membacanya sebagai redirect | Ganti semua `<…>` beserta kurungnya, atau pakai `env_val` dari `.env.local` (bagian 3) |
