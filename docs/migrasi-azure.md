@@ -462,8 +462,8 @@ unset DB_URL SB_SECRET DRAFT CRON AI_KEY ACR_PASS LKEY
 Container Apps Job **tidak bisa dipakai**: di Azure for Students environment diperlakukan sebagai Express dan pembuatan job ditolak (`ExpressEnvironmentResourceNotSupported`). Cron dipindah ke GitHub Actions; workflow-nya sudah ada di repo: `.github/workflows/weekly-summary.yml` (jadwal `0 23 * * 0` UTC = Senin 06:00 WIB, bisa juga dijalankan manual).
 
 1. GitHub → repo → **Settings → Secrets and variables → Actions**:
-   - Tab **Secrets → New repository secret**: `CRON_SECRET` = nilai yang **sama** dengan secret `cron-secret` di Container App.
-   - Tab **Variables → New repository variable**: `APP_URL` = URL Container App (hasil `echo $APP` di 5.7 d), tanpa `/` di akhir.
+   - Tab **Secrets → New repository secret**: `CRON_SECRET` = nilai yang **sama** dengan secret `cron-secret` di Container App (lihat di Container App → **Settings → Secrets**, atau `az containerapp secret show … --secret-name cron-secret --query value -o tsv`).
+   - Tab **Variables → New repository variable**: `APP_URL` = **Application Url** Container App (Portal → Container Apps → `centsible` → **Overview**, atau hasil `echo $APP` di 5.7 d), tanpa `/` di akhir.
 2. **Actions → Ringkasan mingguan → Run workflow** (branch `main`).
 3. Run harus hijau dan log curl berisi JSON `{"users":…,"created":…,"ai":…}`. Kalau secret/variable belum diisi, run tetap hijau dengan notice *"dilewati"*.
 
@@ -657,15 +657,18 @@ echo $APP
 
 ### 6.8 Cron ringkasan mingguan (GitHub Actions)
 
-Sama seperti 5.8, dengan GitHub CLI dari root repo:
+Sama seperti 5.8, dengan GitHub CLI. `-R` membuat perintah jalan dari folder mana pun (tanpa itu `gh` gagal dengan *"not a git repository"* bila terminal di luar repo).
 ```bash
-read -rsp "CRON_SECRET (sama dengan di Container App): " CRON; echo
-gh secret set CRON_SECRET --body "$CRON"; unset CRON
-gh variable set APP_URL --body "$APP"
-gh workflow run weekly-summary.yml --ref main
-sleep 10; gh run list --workflow weekly-summary.yml --limit 1
-gh run view --log $(gh run list --workflow weekly-summary.yml --limit 1 --json databaseId -q '.[0].databaseId') | tail -5
+REPO=gadicandra/Senior-Project_Centsible
+APP=https://$(az containerapp show -g $RG -n centsible --query properties.configuration.ingress.fqdn -o tsv)   # Application Url
+CRON=$(az containerapp secret show -g $RG -n centsible --secret-name cron-secret --query value -o tsv)       # nilai yang sama dengan di app
+
+gh secret set CRON_SECRET -R $REPO --body "$CRON"; unset CRON
+gh variable set APP_URL -R $REPO --body "$APP"
+gh workflow run weekly-summary.yml -R $REPO --ref main
+sleep 15; gh run list -R $REPO --workflow weekly-summary.yml --limit 1
 ```
+> **Application Url** juga terlihat di Portal: Container Apps → `centsible` → **Overview** (kanan atas).
 
 ### 6.9 Supabase & budget
 
@@ -808,6 +811,7 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
 | 429 | TPM deployment habis | Naikkan rate limit (Foundry → Deployments → Edit) atau tunggu 1 menit |
 | Workflow *Ringkasan mingguan* merah: `curl: (22) … 401` | `CRON_SECRET` di GitHub beda dengan secret `cron-secret` di Container App | Samakan nilainya (`gh secret set CRON_SECRET`) |
 | Workflow merah: `Could not resolve host` / 404 | Variable `APP_URL` salah | Isi URL Container App tanpa `/` di akhir |
+| `gh secret set …`: *"failed to run git: fatal: not a git repository"* | Terminal tidak berada di folder repo | Tambahkan `-R gadicandra/Senior-Project_Centsible`, atau `cd` ke repo dulu |
 | **`ExpressEnvironmentResourceNotSupported`** *"'Job' resources are not supported on express environments"* (T1, 28 Nov 2026) | Environment dibuat dengan `--enable-workload-profiles true` dan menampilkan profil Consumption, tetapi langganan tetap memperlakukannya sebagai **Express** | Jangan pakai Container Apps Job; cron lewat GitHub Actions (5.8 / 6.8) |
 | Permintaan pertama lambat (T1) | Min replicas 0 (*cold start*) | Wajar untuk uji coba; T2 memakai min 1 |
 | Resource berhenti mendadak (T1) | Kredit Students habis | Cek saldo di https://www.microsoftazuresponsorships.com/balance |
