@@ -370,15 +370,27 @@ Ikuti dari atas ke bawah. Langkah bertanda **[T1]** hanya untuk Tahap 1, **[T2]*
 ### 5.7 Container App (aplikasi)
 
 1. Cari **Container Apps → Create**.
-2. **Basics:** resource group dari tabel 4 · Name `centsible` · Region **Japan East** · Container Apps environment **Create new** → `cae-centsible`.
-   - Dialog *Create Container Apps environment* yang benar punya tab **Basics · Workload profiles · Monitoring · Networking**. Tidak ada pilihan "environment type"; adanya tab *Workload profiles* berarti ini environment standar. Kalau yang muncul dialog **Express** (tanpa tab itu), batalkan: Express tidak mendukung Container Apps jobs (5.8) dan menolak log Azure Monitor (`ExpressAzureMonitorLogDestNotSupported`).
-   - **Basics:** Zone redundancy **Disabled**.
-   - **Workload profiles:** biarkan. Profil **Consumption** bawaan tampil abu-abu/tidak bisa diklik karena tidak bisa dihapus; itu normal. Jangan tambah profil Dedicated (berbayar per node).
-   - **Monitoring:** Logs destination **Log Analytics** → `law-centsible` (atau **Create new** bila belum dibuat di 5.3a). Jangan pilih *Azure Monitor*.
-   - **Networking:** bawaan (tanpa VNet sendiri).
+2. **Buat environment lewat CLI dulu** (Cloud Shell atau terminal), karena di Azure for Students portal membuat environment **Express** walaupun dialognya menampilkan tab *Workload profiles* (terbukti dari deployment yang gagal, 28 Nov 2026):
+   ```bash
+   S="Azure for Students"; RG=rg-centsible        # T2: S="DTETI-LabIT"; RG=Resource_Group_25-27
+   CID=$(az monitor log-analytics workspace show -g $RG -n law-centsible --subscription "$S" --query customerId -o tsv)
+   KEY=$(az monitor log-analytics workspace get-shared-keys -g $RG -n law-centsible --subscription "$S" --query primarySharedKey -o tsv)
+   az containerapp env create -g $RG -n cae-centsible -l japaneast --subscription "$S" \
+     --enable-workload-profiles true --logs-destination log-analytics \
+     --logs-workspace-id $CID --logs-workspace-key $KEY --tags app=centsible env=trial
+   az containerapp env show -g $RG -n cae-centsible --subscription "$S" \
+     --query "{state:properties.provisioningState, profiles:properties.workloadProfiles[].workloadProfileType, logs:properties.appLogsConfiguration.destination}"
+   ```
+   Hasil yang benar: `state` = `Succeeded`, `profiles` berisi `Consumption`, `logs` = `log-analytics`.
+
+   Lalu di portal, **Basics:** resource group dari tabel 4 · Name `centsible` · Region **Japan East** · Container Apps environment: pilih **`cae-centsible` yang sudah ada** (jangan *Create new*).
+   - Kalau terpaksa membuat environment dari portal: dialognya punya tab **Basics · Workload profiles · Monitoring · Networking**; profil **Consumption** yang abu-abu itu normal; pilih Logs destination **Log Analytics**. Tetapi hasilnya bisa tetap Express (lihat Masalah umum), jadi jalur CLI di atas lebih aman.
 3. **Container:** hapus centang *Use quickstart image*.
-   - Image source **Azure Container Registry** → registry, Image `centsible`, Tag hasil push di 5.6
-   - Authentication **Admin credentials**
+   - Image source **Docker Hub or other registries** → Image type **Private**
+     - Registry login server: `<nama-registry>.azurecr.io`
+     - Username: nama registry · Password: dari registry → **Settings → Access keys** (admin user harus aktif, 5.6 langkah 2)
+     - Image and tag: `centsible:<tag>` hasil push di 5.6
+   - **Jangan** memakai Image source *Azure Container Registry* + Authentication **Managed identity**. Di portal opsi *Admin credentials* tidak selalu muncul, dan pilihan managed identity membuat identitas di level environment (`system-environment`), yang ditolak di environment Express (`ExpressEnvironmentManagedIdentityNotSupported`) dan di T2 butuh role assignment `AcrPull`.
    - CPU and memory **0.5 CPU, 1 Gi**
    - Environment variables: isi semua env **tanpa** tanda ✅ di tabel 4 (rahasia ditambahkan di langkah 6–7)
 4. **Ingress:** Enabled · *Accepting traffic from anywhere* · Target port **3000**.
@@ -716,6 +728,9 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
 | Halaman **Quota** Foundry: *"No deployments available"* | Default hanya menampilkan kuota yang sedang dipakai | Nyalakan **Show all** |
 | **`TasksOperationsNotAllowed`** *"ACR Tasks requests for the registry … are not permitted"* saat `az acr build` (T1, 28 Nov 2026) | ACR Tasks diblokir untuk langganan (umum di langganan kredit/gratis) | Build di laptop + `docker push` (5.6 / 6.6). Tidak perlu tiket support |
 | **`ExpressAzureMonitorLogDestNotSupported`** *"Azure Monitor Log Destination is not supported for environment … on express environments"* (T1, 28 Nov 2026) | Environment dibuat sebagai **Express** dengan tujuan log Azure Monitor. Express juga tidak mendukung Container Apps jobs | Hapus environment yang gagal (Resource group → Deployments untuk detail; Container Apps Environments → Delete), lalu buat ulang dengan tipe **Workload profiles** + log **Log Analytics** (5.7 / 6.7) |
+| **`ExpressEnvironmentManagedIdentityNotSupported`** *"Environment-level managed identity is not supported for environment … on express environments"* (T1, 28 Nov 2026) | Portal membuat environment **Express**, dan registry diatur dengan Authentication *Managed identity* (`identity: system-environment`) | Buat environment lewat CLI (5.7 langkah 2), lalu di portal pakai Image source **Docker Hub or other registries → Private** dengan username/password ACR |
+| Opsi Authentication **Admin credentials** tidak muncul di tab Container | Portal hanya menawarkan managed identity untuk sumber *Azure Container Registry* | Pakai sumber **Docker Hub or other registries → Private** dengan login server `<acr>.azurecr.io` dan access key, atau buat app lewat CLI (6.7) |
+| Dialog environment menampilkan tab *Workload profiles* tetapi hasilnya Express | Perilaku portal di langganan Azure for Students | Cek `az containerapp env show … --query properties.workloadProfiles`; bila gagal/Express, buat environment lewat CLI |
 | CLI membuat environment dengan log `azure-monitor` padahal tidak diminta | Default `--logs-destination` berubah sejak Azure CLI 2.93 | Tulis `--logs-destination log-analytics` secara eksplisit |
 | Perintah `az` ke resource T1 menghasilkan `AuthorizationFailed` di scope `/subscriptions/2528cc63-…` | CLI sedang menunjuk langganan **DTETI-LabIT** (default berpindah setelah `az login --tenant`) | `az account set --subscription "Azure for Students"` atau tambahkan `--subscription` di setiap perintah |
 | `bash: ref: No such file or directory` lalu `pull access denied for centsible` | Placeholder `<ref>` ikut tersalin; bash membacanya sebagai redirect | Ganti semua `<…>` beserta kurungnya, atau pakai `env_val` dari `.env.local` (bagian 3) |
@@ -787,6 +802,7 @@ Data langganan (bagian 1) dari Azure CLI pada 27 Nov 2026. Klaim lain dicek ke M
 | Build lokal lalu `az acr login` + `docker push` | ✅ | ACR push/pull quickstart |
 | Express **tidak mendukung** Container Apps jobs, Azure Monitor logging, system-assigned identity, custom domain | ✅ | *Azure Container Apps express overview* |
 | Environment bawaan = workload profiles; `--logs-destination` bawaan berubah ke `azure-monitor` di CLI 2.93 | ✅ | `az containerapp env create --help` (CLI 2.93) |
+| Express mendukung image privat dengan **username/password**, tetapi tidak mendukung managed identity level environment / system-assigned | ✅ | *Azure Container Apps express overview*; pesan `ExpressEnvironmentManagedIdentityNotSupported` |
 | Kuota gratis Container Apps (180K vCPU-s, 360K GiB-s, 2 juta request) | ✅ | Container Apps billing |
 | Budget di scope resource group | ✅ | Cost Management budgets |
 
