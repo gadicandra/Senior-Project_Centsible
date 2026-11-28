@@ -48,9 +48,9 @@ Dicek dengan Azure CLI 2.93.0 pada **27 November 2026**. Akun kampus terhubung k
 | Status | Enabled; akun = pemilik langganan (boleh membuat *role assignment*) |
 | Kredit | ±US$100, dipotong oleh semua pemakaian. Kalau habis, resource dihentikan (tidak ditagih) |
 | Policy region | **Dibatasi** ke `indonesiacentral`, `centralindia`, `eastasia`, `japaneast`, `uaenorth`. Region lain ditolak `RequestDisallowedByPolicy` |
-| Resource provider | `Microsoft.CognitiveServices`, `Microsoft.App`, `Microsoft.ContainerRegistry`, `Microsoft.OperationalInsights` masih **NotRegistered**, jadi harus didaftarkan dulu (gratis) |
+| Resource provider | Saat dicek pertama, keempat provider (`Microsoft.CognitiveServices`, `Microsoft.App`, `Microsoft.ContainerRegistry`, `Microsoft.OperationalInsights`) **NotRegistered**; daftarkan dulu (gratis) |
 | Resource lain | RG `passgo-rg`: App Service plan **B1** + 2 web app (`indonesiacentral`). B1 memotong kredit tiap bulan; hapus kalau tidak dipakai |
-| Quota tier & kuota | Belum terbaca karena provider belum terdaftar; cek di langkah 5.3/6.3 |
+| Quota tier | **Free Tier** (dicek 28 Nov 2026). Tidak bisa mengajukan tambah kuota |
 
 | Region yang diizinkan | `gpt-4.1-mini` (parse) | Model STT |
 |---|---|---|
@@ -58,6 +58,18 @@ Dicek dengan Azure CLI 2.93.0 pada **27 November 2026**. Akun kampus terhubung k
 | **`uaenorth`** | ✅ Global Standard | ✅ `whisper` Standard; `gpt-4o-mini-transcribe`, `gpt-4o-transcribe`, `gpt-transcribe` Global Standard |
 | `eastasia`, `centralindia` | Hanya Provisioned (mahal) | ❌ |
 | `indonesiacentral` | Azure OpenAI tidak tersedia | ❌ |
+
+**Kuota nyata di `uaenorth`** (`az cognitiveservices usage list`, satuan ribu token/menit, 28 Nov 2026):
+
+| Kuota | Limit | Dipakai untuk |
+|---|---|---|
+| `GlobalStandard.gpt4.1-mini` | **200** | ✅ deployment `parse` |
+| `GlobalStandard.gpt-4o-transcribe` | **400** | ✅ deployment `stt` |
+| `Standard.whisper` | 3 | cadangan `stt` |
+| `GlobalStandard.gpt-5-mini` | 500 | tidak (model *reasoning*, butuh ubah kode) |
+| `GlobalStandard.gpt-4o-mini-transcribe`, `gpt-transcribe`, `gpt-4o-mini`, `gpt-5.4-mini` | **0** | ❌ tidak bisa di-deploy |
+
+> Model tersedia di region (bagian atas) **belum tentu** ada kuotanya di langganan. Selalu cek kuota sebelum memilih model.
 
 ### 1.2 DTETI-LabIT (Tahap 2)
 
@@ -80,10 +92,10 @@ Dicek dengan Azure CLI 2.93.0 pada **27 November 2026**. Akun kampus terhubung k
 
 ### 1.3 Catatan dari dokumentasi Microsoft
 
-- **Kredit ≠ kuota.** Kredit membayar pemakaian; kuota (token per menit) membatasi berapa banyak yang boleh di-deploy per model per region. Kuota 0 → deploy gagal (`InsufficientQuota`) walaupun kredit masih ada.
+- **Kredit ≠ kuota.** Kredit membayar pemakaian; kuota (token per menit) membatasi berapa banyak yang boleh di-deploy per model per region. Kuota 0 → deploy gagal (`InsufficientQuota`) walaupun kredit masih ada. Nama kuota di CLI tanpa tanda hubung setelah `gpt`, mis. `OpenAI.GlobalStandard.gpt4.1-mini`.
 - Langganan berbasis kredit bisa berada di **quota tier "Free tier" (Tier 0)**. Tabel Tier 0 mencantumkan `gpt-4.1-mini` Global Standard 200K TPM; Tier 0 **tidak bisa** mengajukan tambah kuota.
 - Model Claude di Foundry tidak tersedia untuk langganan *student/credit-based* (Centsible tidak memakainya di Azure).
-- Jadwal pensiun: `whisper 001` 26 Feb 2027 · `gpt-4.1-mini 2025-04-14` 14 Apr 2027 · `gpt-4o-mini-transcribe 2025-12-15` 15 Jun 2027 · `gpt-transcribe 2026-07-28` 1 Feb 2028.
+- Jadwal pensiun: `whisper 001` 26 Feb 2027 · `gpt-4o-transcribe 2025-03-20` 26 Feb 2027 · `gpt-4.1-mini 2025-04-14` 14 Apr 2027 · `gpt-4o-mini-transcribe 2025-12-15` 15 Jun 2027 · `gpt-transcribe 2026-07-28` 1 Feb 2028.
 
 ---
 
@@ -94,7 +106,7 @@ Browser ─► Container App "centsible" (japaneast) ──► Supabase (Tokyo)
                  │
                  └──► Foundry resource (uaenorth / southindia), endpoint …openai.azure.com/openai/v1/
                         ├─ deployment "parse"  (gpt-4.1-mini)       ◄── juga dipakai ringkasan mingguan
-                        └─ deployment "stt"    (gpt-4o-mini-transcribe)
+                        └─ deployment "stt"    (gpt-4o-transcribe)
 
 Container Apps Job "job-weekly" (cron 0 23 * * 0 UTC = Senin 06:00 WIB) ─► https://<centsible>/api/cron/weekly
 Container Registry "centsibleacr…" ─► image centsible:<tag>
@@ -106,7 +118,7 @@ Container Registry "centsibleacr…" ─► image centsible:<tag>
 | Hosting aplikasi | **Azure Container Apps** (Consumption) di `japaneast` | Satu region dengan Supabase; aplikasi sangat sering bolak-balik ke database |
 | Region Azure OpenAI | Tahap 1 **`uaenorth`**, Tahap 2 **`southindia`** | Satu-satunya region yang (diizinkan dan) punya model parse **dan** STT, jadi cukup satu resource dan satu kunci. Tambahan latensi ±100–200 ms, jauh di bawah timeout 8 detik |
 | Model parse | **`gpt-4.1-mini` 2025-04-14**, Global Standard | Bukan model *reasoning*, jadi `temperature`/`max_tokens` di kode tetap valid; mendukung *structured outputs* |
-| Model STT | **`gpt-4o-mini-transcribe` 2025-12-15**, Global Standard (cadangan `whisper` Standard) | Lebih akurat untuk bahasa campuran dan pensiun lebih lambat. Menerima `language`, `prompt`, `response_format` seperti Whisper |
+| Model STT | **`gpt-4o-transcribe` 2025-03-20**, Global Standard (cadangan `whisper` Standard) | Satu-satunya model transkripsi GPT yang **punya kuota** di Free Tier (400K TPM; `gpt-4o-mini-transcribe` = 0). Lebih akurat dari Whisper untuk bahasa campuran, dan menerima `language`, `prompt`, `response_format` yang sama, jadi kode tidak berubah |
 | Build image | **`az acr build`** (ACR Tasks) | Image dibangun di Azure; Docker di laptop tidak wajib |
 | Tarik image dari ACR | Tahap 1: **managed identity** (`--registry-identity system`) di alur CLI, admin user di alur Portal · Tahap 2: **admin user ACR** | Managed identity butuh *role assignment* `AcrPull`, yang tidak boleh dibuat di DTETI-LabIT |
 | Rahasia | **Container Apps secrets** + `secretref:` | Nilai rahasia tidak tampil di konfigurasi. Key Vault bisa ditambahkan nanti |
@@ -239,7 +251,7 @@ Nama Foundry resource dipakai sebagai subdomain (`<nama>.openai.azure.com`) sehi
 | Langganan | `Azure for Students` | `DTETI-LabIT` |
 | Resource group | `rg-centsible` (**buat baru**, Japan East) | `Resource_Group_25-27` (**sudah ada**, jangan buat baru) |
 | Daftarkan resource provider | **Ya** (langkah 5.1 / 6.1) | Tidak perlu |
-| Foundry resource | `centsible-ai-ga` di **UAE North** | `centsible-ai-ga-prod` di **South India** |
+| Foundry resource | `centsible` di **UAE North** (**sudah dibuat**, endpoint `https://centsible.openai.azure.com/`) | `centsible-ai-ga-prod` di **South India** |
 | Tag resource | `app=centsible env=trial` | `app=centsible env=prod` |
 | Log Analytics workspace | `law-centsible` (Japan East) | `law-centsible` (Japan East) |
 | Foundry project | `centsible` | `centsible` |
@@ -304,8 +316,10 @@ Ikuti dari atas ke bawah. Langkah bertanda **[T1]** hanya untuk Tahap 1, **[T2]*
 ### 5.3 Cek kuota
 
 1. Di Foundry, buka halaman **Quota** (letaknya di menu manajemen/*Operate*; nama menu bisa sedikit berbeda antar versi portal).
-2. Di halaman **Quota** → filter region resource → cari baris `gpt-4.1-mini` dan `gpt-4o-mini-transcribe` (Global Standard). Limit harus > 0.
-3. Kalau STT 0, nanti pakai `whisper` (Standard). Kalau keduanya 0, pakai region lain (T2: `eastus2`/`swedencentral`).
+2. Halaman ini awalnya menampilkan **"No deployments available"** karena hanya menunjukkan kuota yang sedang dipakai. Nyalakan **Show all**.
+3. Filter region resource, lalu cari `gpt-4.1-mini` dan `gpt-4o-transcribe` (Global Standard). Limit harus > 0.
+4. Kalau STT 0, pakai `whisper` (Standard). Kalau keduanya 0, pakai region lain (T2: `eastus2`/`swedencentral`).
+5. Tombol **Request quota** tidak berlaku untuk langganan **Free Tier** (T1).
 
 ### 5.3a Log Analytics & diagnostic settings
 
@@ -326,8 +340,8 @@ Ikuti dari atas ke bawah. Langkah bertanda **[T1]** hanya untuk Tahap 1, **[T2]*
 
 ### 5.5 Deploy AI STT
 
-1. **Model catalog** → **`gpt-4o-mini-transcribe`** → **Deploy → Custom settings**:
-   - **Deployment name:** `stt` · **Deployment type:** Global Standard · **Version:** `2025-12-15` · TPM kecil (mis. 10K)
+1. **Model catalog** → **`gpt-4o-transcribe`** → **Deploy → Custom settings**:
+   - **Deployment name:** `stt` · **Deployment type:** Global Standard · **Version:** `2025-03-20` · TPM kecil (mis. 10K)
 2. Gagal karena kuota → deploy **`whisper`** (Deployment type **Standard**) dengan nama sama `stt`.
 3. Uji dengan curl di [7.1](#71-uji-ai-langsung).
 
@@ -400,7 +414,7 @@ for p in Microsoft.CognitiveServices Microsoft.App Microsoft.ContainerRegistry M
 done
 RG=rg-centsible
 az group create -n $RG -l japaneast
-AI=centsible-ai-ga; AI_LOC=uaenorth; ENV=trial
+AI=centsible; AI_LOC=uaenorth; ENV=trial      # resource sudah dibuat lewat portal; lewati 6.2
 ACR=centsibletrial$RANDOM
 MIN_REPLICAS=0
 ```
@@ -446,11 +460,11 @@ az cognitiveservices account show -g $RG -n $AI --query "properties.endpoints" -
 
 ```bash
 az cognitiveservices model list -l $AI_LOC \
-  --query "[?model.name=='gpt-4.1-mini' || model.name=='gpt-4o-mini-transcribe' || model.name=='whisper'].{model:model.name, versi:model.version, sku:join(',', model.skus[].name)}" -o table
+  --query "[?model.name=='gpt-4.1-mini' || model.name=='gpt-4o-transcribe' || model.name=='whisper'].{model:model.name, versi:model.version, sku:join(',', model.skus[].name)}" -o table
 
 # T1 saja (T2 tidak punya izin level langganan):
 az cognitiveservices usage list -l $AI_LOC \
-  --query "[?contains(name.value,'gpt-4.1-mini') || contains(name.value,'transcribe') || contains(name.value,'whisper')].{kuota:name.value, limit:limit}" -o table
+  --query "[?contains(name.value,'gpt4.1-mini') || contains(name.value,'transcribe') || contains(name.value,'whisper')].{kuota:name.value, limit:limit}" -o table
 ```
 
 ### 6.3a Log Analytics & diagnostic settings
@@ -485,7 +499,7 @@ curl -s ${AI_URL}chat/completions -H "Content-Type: application/json" -H "api-ke
 ```bash
 az cognitiveservices account deployment create -g $RG -n $AI \
   --deployment-name stt \
-  --model-name gpt-4o-mini-transcribe --model-version 2025-12-15 --model-format OpenAI \
+  --model-name gpt-4o-transcribe --model-version 2025-03-20 --model-format OpenAI \
   --sku-name GlobalStandard --sku-capacity 10
 
 # Cadangan kalau gagal karena kuota:
@@ -652,7 +666,7 @@ Foundry punya dua kunci supaya rotasi tanpa downtime:
 | Item | Perkiraan (±10–20 pengguna) |
 |---|---|
 | `gpt-4.1-mini` (parse + ringkasan) | ±1–2 ribu token per kalimat; ratusan kalimat per hari tetap < ±US$1/hari |
-| `gpt-4o-mini-transcribe` | Per durasi audio; rekaman ≤ 30 detik → sangat kecil |
+| `gpt-4o-transcribe` | Per durasi audio; rekaman ≤ 30 detik → sangat kecil |
 | Container Apps | Gratis per langganan per bulan: 180.000 vCPU-detik, 360.000 GiB-detik, 2 juta request. Aplikasi 0,5 vCPU min 1 replika melewati kuota gratis setelah ±4 hari; min 0 (T1) hampir gratis |
 | Job mingguan | Beberapa detik per minggu → praktis gratis |
 | ACR Basic | Beberapa dolar per bulan |
