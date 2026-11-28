@@ -402,12 +402,28 @@ ssh azureuser@centsible-ga.japaneast.cloudapp.azure.com      # portal: ssh -i ~/
 hostname                            # WAJIB "vm-centsible". Kalau nama laptop, kamu belum masuk VM
 cloud-init status --wait            # tunggu Docker selesai terpasang (±3–5 menit)
 docker version                      # kalau "permission denied", logout lalu ssh lagi
+                                    # kalau "Command 'docker' not found": Custom data tidak terpakai → pasang manual (di bawah)
 
 git clone https://github.com/gadicandra/Senior-Project_Centsible.git ~/centsible
 cd ~/centsible
 nano deploy/vm/.env                 # isi seperti contoh di bawah
 chmod 600 deploy/vm/.env
 ```
+**Docker belum ada?** (Custom data kosong saat membuat VM) Pasang manual, isinya sama dengan `cloud-init.yaml`:
+```bash
+sudo apt-get update && sudo apt-get install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" | sudo tee /etc/apt/sources.list.d/docker.list
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin unattended-upgrades
+sudo usermod -aG docker azureuser
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+exit                                 # lalu ssh lagi supaya grup docker berlaku
+```
+
 Isi `deploy/vm/.env` (file ini di-ignore git, **jangan di-commit**):
 ```env
 DOMAIN=centsible-ga.japaneast.cloudapp.azure.com
@@ -911,6 +927,7 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
 | VM: Caddy terus *"trying to solve challenge"*, lalu pindah ke ZeroSSL; dari internet port 80/443 *Connection refused* (29 Nov 2026) | `docker compose` dijalankan **di laptop**, bukan di VM (ssh gagal/terlewat). DNS menunjuk VM yang belum menjalankan apa pun | Di laptop: `docker compose -p vm down`. Masuk VM dengan kunci yang benar, pastikan `hostname` = `vm-centsible`, lalu ulangi 5A.3–5A.4 |
 | `ssh: Permission denied (publickey)` | VM dibuat dengan kunci `.pem` dari portal, bukan `~/.ssh/id_*` | `ssh -i <file>.pem …`, atau ganti kunci: `az vm user update -g rg-centsible -n vm-centsible --username azureuser --ssh-key-value "$(cat ~/.ssh/id_ed25519.pub)"` |
 | `docker compose … down`: *"required variable … is missing a value"* | Compose memvalidasi variabel walau hanya mematikan | Tambahkan `--env-file deploy/vm/.env`, atau `docker compose -p vm down` |
+| VM: *"Command 'docker' not found"* walau `cloud-init status` = `done` | `cloud-init.yaml` tidak ditempel di **Advanced → Custom data** saat membuat VM | Pasang Docker manual (5A.3, blok *Docker belum ada?*) |
 | VM: `docker: permission denied` | Grup `docker` baru berlaku setelah login ulang | `exit`, lalu `ssh` lagi |
 | VM: build berhenti / `Killed` saat `pnpm build` | RAM 1 GiB habis | Pastikan swap 2 GB aktif (`swapon --show`; dari cloud-init), atau pakai Standard_B2s |
 | VM: Caddy gagal sertifikat (`challenge failed`, timeout) | Port 80/443 belum dibuka, atau DNS label belum diatur | `az vm open-port … --port 80,443`; cek `nslookup <domain>` mengarah ke IP VM |
