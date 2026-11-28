@@ -398,7 +398,8 @@ az network public-ip show --ids "$IP" --query dnsSettings.fqdn -o tsv
 
 **5A.3 Siapkan aplikasi di VM**
 ```bash
-ssh azureuser@centsible-ga.japaneast.cloudapp.azure.com
+ssh azureuser@centsible-ga.japaneast.cloudapp.azure.com      # portal: ssh -i ~/Downloads/<nama>_key.pem …
+hostname                            # WAJIB "vm-centsible". Kalau nama laptop, kamu belum masuk VM
 cloud-init status --wait            # tunggu Docker selesai terpasang (±3–5 menit)
 docker version                      # kalau "permission denied", logout lalu ssh lagi
 
@@ -436,9 +437,9 @@ CRON_SECRET=<openssl rand -hex 24>
 
 **5A.4 Jalankan**
 ```bash
-docker compose -f deploy/vm/compose.yaml up -d --build      # build pertama ±5–10 menit di B-series
-docker compose -f deploy/vm/compose.yaml ps                 # app "healthy", caddy "running"
-docker compose -f deploy/vm/compose.yaml logs -f caddy      # tunggu "certificate obtained successfully"
+docker compose -f deploy/vm/compose.yaml --env-file deploy/vm/.env up -d --build      # build pertama ±5–10 menit di B-series
+docker compose -f deploy/vm/compose.yaml --env-file deploy/vm/.env ps                 # app "healthy", caddy "running"
+docker compose -f deploy/vm/compose.yaml --env-file deploy/vm/.env logs -f caddy      # tunggu "certificate obtained successfully"
 curl -s https://centsible-ga.japaneast.cloudapp.azure.com/api/health
 ```
 Caddy meminta sertifikat Let's Encrypt otomatis begitu port 80/443 terbuka dan DNS label aktif.
@@ -451,7 +452,7 @@ Caddy meminta sertifikat Let's Encrypt otomatis begitu port 80/443 terbuka dan D
 ```bash
 ssh azureuser@centsible-ga.japaneast.cloudapp.azure.com
 cd ~/centsible && git pull
-docker compose -f deploy/vm/compose.yaml up -d --build
+docker compose -f deploy/vm/compose.yaml --env-file deploy/vm/.env up -d --build
 docker image prune -f
 ```
 
@@ -907,6 +908,9 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
 | CLI membuat environment dengan log `azure-monitor` padahal tidak diminta | Default `--logs-destination` berubah sejak Azure CLI 2.93 | Tulis `--logs-destination log-analytics` secara eksplisit |
 | Perintah `az` ke resource T1 menghasilkan `AuthorizationFailed` di scope `/subscriptions/2528cc63-…` | CLI sedang menunjuk langganan **DTETI-LabIT** (default berpindah setelah `az login --tenant`) | `az account set --subscription "Azure for Students"` atau tambahkan `--subscription` di setiap perintah |
 | `bash: ref: No such file or directory` lalu `pull access denied for centsible` | Placeholder `<ref>` ikut tersalin; bash membacanya sebagai redirect | Ganti semua `<…>` beserta kurungnya, atau pakai `env_val` dari `.env.local` (bagian 3) |
+| VM: Caddy terus *"trying to solve challenge"*, lalu pindah ke ZeroSSL; dari internet port 80/443 *Connection refused* (29 Nov 2026) | `docker compose` dijalankan **di laptop**, bukan di VM (ssh gagal/terlewat). DNS menunjuk VM yang belum menjalankan apa pun | Di laptop: `docker compose -p vm down`. Masuk VM dengan kunci yang benar, pastikan `hostname` = `vm-centsible`, lalu ulangi 5A.3–5A.4 |
+| `ssh: Permission denied (publickey)` | VM dibuat dengan kunci `.pem` dari portal, bukan `~/.ssh/id_*` | `ssh -i <file>.pem …`, atau ganti kunci: `az vm user update -g rg-centsible -n vm-centsible --username azureuser --ssh-key-value "$(cat ~/.ssh/id_ed25519.pub)"` |
+| `docker compose … down`: *"required variable … is missing a value"* | Compose memvalidasi variabel walau hanya mematikan | Tambahkan `--env-file deploy/vm/.env`, atau `docker compose -p vm down` |
 | VM: `docker: permission denied` | Grup `docker` baru berlaku setelah login ulang | `exit`, lalu `ssh` lagi |
 | VM: build berhenti / `Killed` saat `pnpm build` | RAM 1 GiB habis | Pastikan swap 2 GB aktif (`swapon --show`; dari cloud-init), atau pakai Standard_B2s |
 | VM: Caddy gagal sertifikat (`challenge failed`, timeout) | Port 80/443 belum dibuka, atau DNS label belum diatur | `az vm open-port … --port 80,443`; cek `nslookup <domain>` mengarah ke IP VM |
