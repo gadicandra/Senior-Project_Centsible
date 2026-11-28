@@ -328,7 +328,7 @@ Ikuti dari atas ke bawah. Langkah bertanda **[T1]** hanya untuk Tahap 1, **[T2]*
 2. Resource Foundry → **Monitoring → Diagnostic settings → Add diagnostic setting**:
    - Name `to-law` · Logs: centang **allLogs** · Metrics: **AllMetrics**
    - Destination: **Send to Log Analytics workspace** → `law-centsible` → **Save**.
-3. Saat membuat Container Apps environment baru (5.7 langkah 2), di pengaturan **Monitoring/Logging** environment pilih workspace yang sama `law-centsible`. Kalau tidak sempat, portal akan membuat workspace sendiri; hasilnya tetap jalan, hanya log terpisah.
+3. Workspace ini dipakai environment Container Apps di 5.7 c (CLI).
 
 ### 5.4 Deploy AI Parse (LLM)
 
@@ -367,38 +367,88 @@ Ikuti dari atas ke bawah. Langkah bertanda **[T1]** hanya untuk Tahap 1, **[T2]*
 
 > **Alternatif tanpa Docker lokal (hanya bila ACR Tasks diizinkan):** Cloud Shell → `az acr build -r <registry> -t centsible:v1 --build-arg … https://github.com/gadicandra/Senior-Project_Centsible.git#main`. Di Azure for Students perintah ini gagal dengan `TasksOperationsNotAllowed`.
 
-### 5.7 Container App (aplikasi)
+### 5.7 Container App (aplikasi) — lewat CLI
 
-1. Cari **Container Apps → Create**.
-2. **Buat environment lewat CLI dulu** (Cloud Shell atau terminal), karena di Azure for Students portal membuat environment **Express** walaupun dialognya menampilkan tab *Workload profiles* (terbukti dari deployment yang gagal, 28 Nov 2026):
-   ```bash
-   S="Azure for Students"; RG=rg-centsible        # T2: S="DTETI-LabIT"; RG=Resource_Group_25-27
-   CID=$(az monitor log-analytics workspace show -g $RG -n law-centsible --subscription "$S" --query customerId -o tsv)
-   KEY=$(az monitor log-analytics workspace get-shared-keys -g $RG -n law-centsible --subscription "$S" --query primarySharedKey -o tsv)
-   az containerapp env create -g $RG -n cae-centsible -l japaneast --subscription "$S" \
-     --enable-workload-profiles true --logs-destination log-analytics \
-     --logs-workspace-id $CID --logs-workspace-key $KEY --tags app=centsible env=trial
-   az containerapp env show -g $RG -n cae-centsible --subscription "$S" \
-     --query "{state:properties.provisioningState, profiles:properties.workloadProfiles[].workloadProfileType, logs:properties.appLogsConfiguration.destination}"
-   ```
-   Hasil yang benar: `state` = `Succeeded`, `profiles` berisi `Consumption`, `logs` = `log-analytics`.
+Bagian ini sengaja memakai CLI (Cloud Shell atau terminal dari root repo), karena di Azure for Students portal membuat environment **Express** dan tidak menawarkan *Admin credentials* untuk ACR. Langkah lain (5.8 dst.) boleh tetap lewat portal.
 
-   Lalu di portal, **Basics:** resource group dari tabel 4 · Name `centsible` · Region **Japan East** · Container Apps environment: pilih **`cae-centsible` yang sudah ada** (jangan *Create new*).
-   - Kalau terpaksa membuat environment dari portal: dialognya punya tab **Basics · Workload profiles · Monitoring · Networking**; profil **Consumption** yang abu-abu itu normal; pilih Logs destination **Log Analytics**. Tetapi hasilnya bisa tetap Express (lihat Masalah umum), jadi jalur CLI di atas lebih aman.
-3. **Container:** hapus centang *Use quickstart image*.
-   - Image source **Docker Hub or other registries** → Image type **Private**
-     - Registry login server: `<nama-registry>.azurecr.io`
-     - Username: nama registry · Password: dari registry → **Settings → Access keys** (admin user harus aktif, 5.6 langkah 2)
-     - Image and tag: `centsible:<tag>` hasil push di 5.6
-   - **Jangan** memakai Image source *Azure Container Registry* + Authentication **Managed identity**. Di portal opsi *Admin credentials* tidak selalu muncul, dan pilihan managed identity membuat identitas di level environment (`system-environment`), yang ditolak di environment Express (`ExpressEnvironmentManagedIdentityNotSupported`) dan di T2 butuh role assignment `AcrPull`.
-   - CPU and memory **0.5 CPU, 1 Gi**
-   - Environment variables: isi semua env **tanpa** tanda ✅ di tabel 4 (rahasia ditambahkan di langkah 6–7)
-4. **Ingress:** Enabled · *Accepting traffic from anywhere* · Target port **3000**.
-5. **Review + create → Create**.
-6. Buka app → **Settings → Secrets → Add**: `database-url`, `supabase-secret`, `ai-key`, `draft-secret`, `cron-secret` (nilai dari tabel 4).
-7. **Application → Containers → Edit and deploy** → pilih container → **Environment variables** → tambahkan `DATABASE_URL`, `SUPABASE_SECRET_KEY`, `AI_TEXT_API_KEY`, `AI_STT_API_KEY`, `AI_DRAFT_SECRET`, `CRON_SECRET` dengan Source **Reference a secret** → **Save → Create**.
-8. **Application → Scale:** Min replicas sesuai tabel 4, Max **2** → Save.
-9. **Overview → Application Url** → catat (`https://centsible.<acak>.japaneast.azurecontainerapps.io`).
+**a. Variabel** — pilih blok sesuai tahap:
+```bash
+# [T1] Azure for Students
+S="Azure for Students"; RG=rg-centsible; ENV=trial; MIN_REPLICAS=0
+ACR=centsibletrial1; AI=centsible
+
+# [T2] DTETI-LabIT
+# S="DTETI-LabIT"; RG=Resource_Group_25-27; ENV=prod; MIN_REPLICAS=1
+# ACR=<nama-registry-T2>; AI=centsible-ai-ga-prod
+
+LOC=japaneast
+TAG=$(git rev-parse --short HEAD)                  # tag yang sudah di-push di 5.6
+AI_URL=https://$AI.openai.azure.com/openai/v1/
+az account set --subscription "$S"
+```
+
+**b. Nilai publik dari `.env.local`, rahasia diketik tanpa tampil di layar:**
+```bash
+env_val() { grep -E "^$1=" .env.local | tail -1 | cut -d= -f2- | tr -d "\"'"; }
+SUPABASE_URL=$(env_val NEXT_PUBLIC_SUPABASE_URL)
+SUPABASE_PUBLISHABLE=$(env_val NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)
+
+read -rsp "DATABASE_URL: " DB_URL; echo
+read -rsp "SUPABASE_SECRET_KEY: " SB_SECRET; echo
+read -rsp "AI_DRAFT_SECRET (kosong = buat baru): " DRAFT; echo; DRAFT=${DRAFT:-$(openssl rand -base64 32)}
+read -rsp "CRON_SECRET (kosong = buat baru): " CRON; echo; CRON=${CRON:-$(openssl rand -hex 24)}
+
+AI_KEY=$(az cognitiveservices account keys list -g $RG -n $AI --query key1 -o tsv)
+ACR_PASS=$(az acr credential show -n $ACR --query "passwords[0].value" -o tsv)
+```
+> `read -s` tidak menampilkan ketikan dan nilainya tidak masuk riwayat shell. Pastikan `.env.local` menunjuk Supabase yang sesuai tahap (dev untuk T1, production untuk T2). Kalau `CRON_SECRET` baru dibuat, simpan nilainya (`echo $CRON`) untuk 5.8.
+
+**c. Environment standar (workload profiles), log ke Log Analytics:**
+```bash
+CID=$(az monitor log-analytics workspace show -g $RG -n law-centsible --query customerId -o tsv)
+LKEY=$(az monitor log-analytics workspace get-shared-keys -g $RG -n law-centsible --query primarySharedKey -o tsv)
+
+az containerapp env create -g $RG -n cae-centsible -l $LOC \
+  --enable-workload-profiles true \
+  --logs-destination log-analytics --logs-workspace-id $CID --logs-workspace-key $LKEY \
+  --tags app=centsible env=$ENV
+
+az containerapp env show -g $RG -n cae-centsible \
+  --query "{state:properties.provisioningState, profiles:properties.workloadProfiles[].workloadProfileType, logs:properties.appLogsConfiguration.destination}"
+```
+Harus: `state` = `Succeeded`, `profiles` berisi `Consumption`, `logs` = `log-analytics`. Kalau `law-centsible` belum ada, buat dulu (6.3a).
+
+**d. Container App:**
+```bash
+az containerapp create -g $RG -n centsible --environment cae-centsible \
+  --image $ACR.azurecr.io/centsible:$TAG \
+  --registry-server $ACR.azurecr.io --registry-username $ACR --registry-password "$ACR_PASS" \
+  --workload-profile-name Consumption \
+  --target-port 3000 --ingress external \
+  --cpu 0.5 --memory 1Gi --min-replicas $MIN_REPLICAS --max-replicas 2 \
+  --tags app=centsible env=$ENV \
+  --secrets database-url="$DB_URL" supabase-secret="$SB_SECRET" ai-key="$AI_KEY" \
+            draft-secret="$DRAFT" cron-secret="$CRON" \
+  --env-vars \
+     NEXT_PUBLIC_SUPABASE_URL=$SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE \
+     DATABASE_URL=secretref:database-url SUPABASE_SECRET_KEY=secretref:supabase-secret \
+     AI_TEXT_PROVIDER=openai-compatible AI_TEXT_BASE_URL=$AI_URL AI_TEXT_MODEL=parse AI_TEXT_API_KEY=secretref:ai-key \
+     AI_STT_ENABLED=true AI_STT_BASE_URL=$AI_URL AI_STT_MODEL=stt AI_STT_API_KEY=secretref:ai-key \
+     AI_DRAFT_SECRET=secretref:draft-secret AI_PARSE_DAILY_LIMIT=100 CRON_SECRET=secretref:cron-secret
+
+APP=https://$(az containerapp show -g $RG -n centsible --query properties.configuration.ingress.fqdn -o tsv)
+echo $APP
+curl -s $APP/api/health                            # {"status":"ok",...}
+```
+
+> **Model AI belum ter-deploy** (mis. masih menunggu support `715-123420`)? Ganti dua baris AI menjadi `AI_STT_ENABLED=false` dan hapus semua `AI_TEXT_*`. Aplikasi tetap jalan dengan form manual; env AI ditambahkan belakangan dengan `az containerapp update -g $RG -n centsible --set-env-vars …` (bagian 9).
+>
+> Registry memakai **username/password ACR** (admin user, 5.6 langkah 2), bukan managed identity: Express dan DTETI-LabIT menolak jalur managed identity.
+
+**e. Bersihkan variabel rahasia dari shell:**
+```bash
+unset DB_URL SB_SECRET DRAFT CRON AI_KEY ACR_PASS LKEY
+```
 
 ### 5.8 Cron ringkasan mingguan
 
@@ -407,7 +457,7 @@ Ikuti dari atas ke bawah. Langkah bertanda **[T1]** hanya untuk Tahap 1, **[T2]*
 3. **Container:** Image source *Docker Hub or other registries* · Public · Registry `docker.io` · Image `curlimages/curl:8.11.1` · 0.25 CPU / 0.5 Gi
    - **Command override:** `/bin/sh`
    - **Arguments override:** `-c, curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/weekly"`
-   - Env `APP_URL` = Application Url dari 5.7 langkah 9
+   - Env `APP_URL` = hasil `echo $APP` di 5.7 d
 4. **Create**. Lalu job → **Settings → Secrets → Add** `cron-secret`, dan **Configuration → Containers → Edit** → env `CRON_SECRET` = *Reference a secret* `cron-secret`.
 5. Job → **Run now** → **Execution history** harus *Succeeded*.
 
@@ -728,9 +778,9 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
 | Halaman **Quota** Foundry: *"No deployments available"* | Default hanya menampilkan kuota yang sedang dipakai | Nyalakan **Show all** |
 | **`TasksOperationsNotAllowed`** *"ACR Tasks requests for the registry … are not permitted"* saat `az acr build` (T1, 28 Nov 2026) | ACR Tasks diblokir untuk langganan (umum di langganan kredit/gratis) | Build di laptop + `docker push` (5.6 / 6.6). Tidak perlu tiket support |
 | **`ExpressAzureMonitorLogDestNotSupported`** *"Azure Monitor Log Destination is not supported for environment … on express environments"* (T1, 28 Nov 2026) | Environment dibuat sebagai **Express** dengan tujuan log Azure Monitor. Express juga tidak mendukung Container Apps jobs | Hapus environment yang gagal (Resource group → Deployments untuk detail; Container Apps Environments → Delete), lalu buat ulang dengan tipe **Workload profiles** + log **Log Analytics** (5.7 / 6.7) |
-| **`ExpressEnvironmentManagedIdentityNotSupported`** *"Environment-level managed identity is not supported for environment … on express environments"* (T1, 28 Nov 2026) | Portal membuat environment **Express**, dan registry diatur dengan Authentication *Managed identity* (`identity: system-environment`) | Buat environment lewat CLI (5.7 langkah 2), lalu di portal pakai Image source **Docker Hub or other registries → Private** dengan username/password ACR |
-| Opsi Authentication **Admin credentials** tidak muncul di tab Container | Portal hanya menawarkan managed identity untuk sumber *Azure Container Registry* | Pakai sumber **Docker Hub or other registries → Private** dengan login server `<acr>.azurecr.io` dan access key, atau buat app lewat CLI (6.7) |
-| Dialog environment menampilkan tab *Workload profiles* tetapi hasilnya Express | Perilaku portal di langganan Azure for Students | Cek `az containerapp env show … --query properties.workloadProfiles`; bila gagal/Express, buat environment lewat CLI |
+| **`ExpressEnvironmentManagedIdentityNotSupported`** *"Environment-level managed identity is not supported for environment … on express environments"* (T1, 28 Nov 2026) | Portal membuat environment **Express**, dan registry diatur dengan Authentication *Managed identity* (`identity: system-environment`) | Buat environment dan app lewat CLI (5.7), registry dengan username/password ACR |
+| Opsi Authentication **Admin credentials** tidak muncul di tab Container | Portal hanya menawarkan managed identity untuk sumber *Azure Container Registry* | Buat app lewat CLI (5.7) dengan `--registry-username/--registry-password` |
+| Dialog environment menampilkan tab *Workload profiles* tetapi hasilnya Express | Perilaku portal di langganan Azure for Students | Cek `az containerapp env show … --query properties.workloadProfiles`; bila gagal/Express, buat environment lewat CLI (5.7 c) |
 | CLI membuat environment dengan log `azure-monitor` padahal tidak diminta | Default `--logs-destination` berubah sejak Azure CLI 2.93 | Tulis `--logs-destination log-analytics` secara eksplisit |
 | Perintah `az` ke resource T1 menghasilkan `AuthorizationFailed` di scope `/subscriptions/2528cc63-…` | CLI sedang menunjuk langganan **DTETI-LabIT** (default berpindah setelah `az login --tenant`) | `az account set --subscription "Azure for Students"` atau tambahkan `--subscription` di setiap perintah |
 | `bash: ref: No such file or directory` lalu `pull access denied for centsible` | Placeholder `<ref>` ikut tersalin; bash membacanya sebagai redirect | Ganti semua `<…>` beserta kurungnya, atau pakai `env_val` dari `.env.local` (bagian 3) |
