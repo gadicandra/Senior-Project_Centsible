@@ -372,8 +372,9 @@ az provider register -n Microsoft.Network --wait
 - Authentication **SSH public key** · Username `azureuser` · *Generate new key pair* (unduh `.pem`, simpan baik-baik)
 - Inbound ports: **SSH (22)**, **HTTP (80)**, **HTTPS (443)**
 - Tab **Advanced → Custom data**: tempel isi `deploy/vm/cloud-init.yaml`
-- Tab **Networking**: Public IP baru (Standard, static) → setelah dibuat, buka Public IP → **Configuration → DNS name label** `centsible-ga` → domain jadi `centsible-ga.japaneast.cloudapp.azure.com`
+- Tab **Networking**: Public IP baru (Standard). Formulir pembuatan VM **tidak** punya isian DNS name label; diatur setelah VM jadi (di bawah).
 - Tag `app=centsible env=trial` → **Review + create**
+- **Setelah VM jadi — DNS name label:** VM → **Properties** → di *Public IP address \ DNS name label* klik alamat IP → **Settings → Configuration** → **DNS name label** `centsible-ga` → **Save**. (Atau VM → **Overview** → *DNS name: Not configured* → **Configure**.) Domain jadi `centsible-ga.japaneast.cloudapp.azure.com`; label harus unik di region (huruf kecil, angka, `-`).
 
 *CLI* (dari root repo):
 ```bash
@@ -385,6 +386,13 @@ az vm create -g rg-centsible -n vm-centsible -l japaneast \
   --tags app=centsible env=trial
 az vm open-port -g rg-centsible -n vm-centsible --port 80,443 --priority 900
 az vm show -d -g rg-centsible -n vm-centsible --query "{ip:publicIps, fqdn:fqdns}" -o table
+```
+Menambah/mengubah DNS label untuk VM yang sudah ada:
+```bash
+IP=$(az network nic show --ids $(az vm show -g rg-centsible -n vm-centsible --query "networkProfile.networkInterfaces[0].id" -o tsv) \
+      --query "ipConfigurations[0].publicIPAddress.id" -o tsv)
+az network public-ip update --ids "$IP" --dns-name centsible-ga
+az network public-ip show --ids "$IP" --query dnsSettings.fqdn -o tsv
 ```
 `--generate-ssh-keys` memakai/membuat `~/.ssh/id_rsa`. Port 22 dibuka otomatis; untuk lebih aman, batasi sumbernya ke IP kamu di NSG (Portal → VM → **Networking** → aturan SSH → *Source* = *My IP address*).
 
@@ -902,6 +910,7 @@ Angka di atas perkiraan; pantau **Cost Management → Cost analysis** (scope RG)
 | VM: `docker: permission denied` | Grup `docker` baru berlaku setelah login ulang | `exit`, lalu `ssh` lagi |
 | VM: build berhenti / `Killed` saat `pnpm build` | RAM 1 GiB habis | Pastikan swap 2 GB aktif (`swapon --show`; dari cloud-init), atau pakai Standard_B2s |
 | VM: Caddy gagal sertifikat (`challenge failed`, timeout) | Port 80/443 belum dibuka, atau DNS label belum diatur | `az vm open-port … --port 80,443`; cek `nslookup <domain>` mengarah ke IP VM |
+| Portal: isian **DNS name label** tidak ada di formulir *Create VM* | Portal tidak membuat FQDN saat pembuatan VM | Setelah VM jadi: VM → **Properties** → klik Public IP → **Configuration** → DNS name label (5A.2) |
 | VM: login Google kembali ke Vercel | Redirect URL Supabase belum berisi domain VM | 5A.5 langkah 1 |
 | `RequestDisallowedByPolicy` (T1) | Region di luar daftar policy Students | Pakai `japaneast` / `uaenorth` |
 | `MissingSubscriptionRegistration` (T1) | Resource provider belum terdaftar | 5.1 langkah 3 / 6.1 |
@@ -979,6 +988,7 @@ Data langganan (bagian 1) dari Azure CLI pada 27 Nov 2026. Klaim lain dicek ke M
 | Kuota gratis Container Apps (180K vCPU-s, 360K GiB-s, 2 juta request) | ✅ | Container Apps billing |
 | VM gratis 750 jam/bulan (B1s, B2pts v2, B2ats v2) selama 12 bulan untuk akun yang berhak | ✅ | *Create services included with Azure free account* |
 | `az vm create --custom-data` (cloud-init), `az vm open-port` | ✅ | *Automate VM deployment with cloud-init*, *Secure web server tutorial* |
+| Portal tidak membuat FQDN saat membuat VM; DNS name label diatur di Public IP setelahnya | ✅ | *Create a fully qualified domain name for a VM in the Azure portal* |
 | Caddy: `{$DOMAIN}` env di alamat situs, `email` global, image `caddy:2.11.7-alpine` dengan volume `/data` `/config` | ✅ | Caddyfile docs, caddy-docker |
 | Budget di scope resource group | ✅ | Cost Management budgets |
 
