@@ -66,4 +66,4 @@ Hasil evaluasi AI pertama (`claude-haiku-4-5`): nominal **100%**, kategori **88,
 
 ## 4. Alur kerja tim
 
-Satu issue = satu branch dari `main` = satu PR dengan `Closes #N`. CI (GitHub Actions) menjalankan lint, typecheck, tes + cakupan, dan build; Vercel membuat deploy Preview untuk setiap PR. Anggota tim memeriksa fitur di Preview sebelum PR digabung. Catatan serah-terima antar sesi ada di [`docs/task.md`](task.md).
+Satu issue = satu branch dari `main` = satu PR dengan `Closes #N`. CI (GitHub Actions) menjalankan lint, typecheck, tes + cakupan, dan build; Vercel membuat deploy Preview untuk setiap PR. Anggota tim memeriksa fitur di Preview sebelum PR digabung.
