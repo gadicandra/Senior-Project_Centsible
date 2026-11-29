@@ -4,7 +4,8 @@
 
 [![CI](https://github.com/gadicandra/Senior-Project_Centsible/actions/workflows/main.yml/badge.svg)](https://github.com/gadicandra/Senior-Project_Centsible/actions/workflows/main.yml)
 
-- **Aplikasi:** https://senior-project-centsible.vercel.app
+- **Aplikasi (Azure):** https://centsible-ga.japaneast.cloudapp.azure.com
+- **Aplikasi (Vercel, cadangan):** https://senior-project-centsible.vercel.app
 - **Dokumentasi proyek (GitHub Pages):** https://gadicandra.me/Senior-Project_Centsible/ · [Panduan](https://gadicandra.me/Senior-Project_Centsible/panduan) · [Slide](https://gadicandra.me/Senior-Project_Centsible/slide.html)
 
 Kelompok **MDG (My Duit Gweh)**, Praktikum Senior Project Gasal 2026, DTETI FT UGM
@@ -27,7 +28,7 @@ Kelompok **MDG (My Duit Gweh)**, Praktikum Senior Project Gasal 2026, DTETI FT U
 6. [Menyalakan AI teks](#6-menyalakan-ai-teks)
 7. [Menyalakan input suara (Whisper)](#7-menyalakan-input-suara-whisper)
 8. [Pengujian](#8-pengujian)
-9. [Deploy](#9-deploy)
+9. [Deploy ke Azure](#9-deploy-ke-azure)
 10. [Struktur repo](#10-struktur-repo)
 11. [Keamanan & privasi](#11-keamanan--privasi)
 12. [Status & rencana](#12-status--rencana)
@@ -54,7 +55,7 @@ Latar belakang, analisis kompetitor, dan kebutuhan fungsional lengkapnya ada di 
 
 ### Mencatat
 - **Catat dengan kalimat (FR 2–4).** Ketik di layar **Tambah** (tombol **+**), misalnya *"makan siang 25rb"* atau *"bayar kos 850k senin lalu via bca"*. AI membaca nominal, jenis, kategori, dompet, keterangan, dan tanggal relatif, lalu menampilkan **kartu konfirmasi**. Tidak ada yang tersimpan sebelum kamu menekan **Simpan**, dan setiap isian bisa dibetulkan.
-- **Catat dengan suara (FR 6).** Tekan mikrofon, bicara maksimal 30 detik. Whisper mengubahnya jadi teks, lalu teks itu diproses persis seperti ketikan dan tetap berakhir di kartu konfirmasi.
+- **Catat dengan suara (FR 6).** Tekan mikrofon, bicara maksimal 30 detik. Whisper mengubahnya jadi teks, lalu teks itu diproses persis seperti ketikan dan tetap berakhir di kartu konfirmasi. Rekaman yang tidak jelas ditolak dengan pesan *"Suara tidak terdengar jelas"*, bukan ditebak.
 - **Form manual (FR 7).** Selalu tersedia, juga saat AI mati. Nominal ditampilkan besar dan kategori berupa grid ikon.
 - **Catatan koreksi (FR 5).** Setiap kali hasil AI dibetulkan, isian sebelum dan sesudahnya disimpan sebagai bahan pengukuran akurasi.
 - **Offline & PWA (FR 16).** Aplikasi bisa dipasang di layar utama HP. Saat offline, halaman yang pernah dibuka tetap tampil dan transaksi dari form manual disimpan di perangkat, lalu **terkirim otomatis tanpa dobel** saat online lagi.
@@ -97,7 +98,7 @@ Latar belakang, analisis kompetitor, dan kebutuhan fungsional lengkapnya ada di 
 - **AI tidak bisa mengarang kategori.** Skema keluarannya dibuat per pengguna, jadi kategori dan dompet hanya bisa dipilih dari daftar milik pengguna itu.
 - **Nominal dicek dua kali.** Pengurai slang deterministik (gopek 500, seceng 1.000, goceng 5.000, ceban 10.000, gocap 50.000; `rb`/`k`/`jt`; "2 ceban") membandingkan angka dari AI. Kalau berbeda atau ambigu (*cepek* bisa Rp 100 atau Rp 100.000), isian ditandai ⚠ di kartu konfirmasi.
 - **Tanggal relatif** (kemarin, semalam, senin lalu, minggu lalu) dihitung menurut zona waktu pengguna, bukan zona waktu server.
-- **Penyedia bisa diganti lewat env:** Anthropic (SDK resmi, Structured Outputs), gateway OpenAI-compatible, atau Azure OpenAI di Fase 2. Semua panggilan AI ada di satu modul, `src/server/ai/`.
+- **Penyedia bisa diganti lewat env:** Azure Foundry (Production), Anthropic, atau gateway OpenAI-compatible lain. Semua panggilan AI ada di satu modul, `src/server/ai/`.
 
 ---
 
@@ -108,21 +109,22 @@ Latar belakang, analisis kompetitor, dan kebutuhan fungsional lengkapnya ada di 
 | Aplikasi | **Next.js 16** (App Router, Server Actions, Turbopack), React 19, TypeScript |
 | Tampilan | Tailwind CSS 4, Base UI / shadcn, lucide-react, font Plus Jakarta Sans |
 | Data | **Supabase** (Postgres + Auth), **Prisma 7** (`@prisma/adapter-pg`), Zod 4 |
-| AI teks | `@anthropic-ai/sdk` atau `openai` (endpoint OpenAI-compatible) |
-| AI suara | Whisper lewat endpoint OpenAI-compatible: **Speaches** (faster-whisper) lokal, atau Azure Whisper |
+| AI teks | **Azure Foundry** `gpt-4.1-mini` (Production), atau Anthropic / gateway OpenAI-compatible (lokal) |
+| AI suara | **Whisper**: Azure Foundry `whisper` (Production), atau **Speaches** (faster-whisper) lokal |
 | PWA | Web App Manifest + Service Worker buatan sendiri (`public/sw.js`), tanpa library |
-| Hosting | **Vercel** (region `hnd1`), Vercel Cron, GitHub Actions, GitHub Pages untuk dokumentasi |
+| Hosting | **Azure VM** (Japan East) + Docker Compose + Caddy (HTTPS). Cadangan: Vercel (`hnd1`) |
+| Otomasi | GitHub Actions: CI setiap PR, cron ringkasan mingguan, GitHub Pages untuk dokumentasi |
 | Tes | Vitest 5, Testing Library, `@vitest/coverage-v8`, Playwright untuk smoke test |
 
 ```
-Browser / PWA ──► Vercel (Next.js) ──► withRls() ──► Supabase Postgres (RLS)
-                     │       │
-                     │       └──► LLM (Anthropic / gateway)  ·  Whisper (Speaches / Azure)
-                     └── Vercel Cron (Senin 06:00 WIB) ──► /api/cron/weekly
+Browser / PWA ──HTTPS──► Azure VM: Caddy ──► Next.js ──► withRls() ──► Supabase Postgres (RLS)
+                                                │
+                                                └──► Azure Foundry: parse (gpt-4.1-mini) · stt (whisper)
+GitHub Actions (Senin 06:00 WIB) ──► /api/cron/weekly
 ```
 
 - **Semua query pengguna lewat `withRls()`**, yaitu satu transaksi yang berganti ke role `authenticated` dengan klaim JWT pengguna, jadi kebijakan RLS ikut berlaku. Job terjadwal memakai `asService()`.
-- **Fase 1** (sekarang): Vercel + Supabase. **Fase 2**: AI di **Azure Foundry** (`gpt-4.1-mini`, `whisper`) dan aplikasi di **Azure VM** (Docker Compose + Caddy), cron lewat GitHub Actions. Lihat [`docs/migrasi-azure.md`](docs/migrasi-azure.md).
+- **Kenapa VM, bukan Container Apps:** langganan Azure for Students memaksa Container Apps ke mode *Express* (tanpa Jobs dan managed identity) dan memblokir ACR Tasks. Alasan lengkap dan langkahnya ada di [`docs/migrasi-azure.md`](docs/migrasi-azure.md).
 
 Detailnya: [`docs/arsitektur.md`](docs/arsitektur.md) (keputusan desain, ADR) dan [`docs/database.md`](docs/database.md) (skema, RLS, grant, migrasi).
 
@@ -234,7 +236,7 @@ AI_STT_ENABLED=true
 AI_STT_BASE_URL=http://localhost:8000/v1
 AI_STT_MODEL=Systran/faster-whisper-small
 # AI_STT_API_KEY=        # opsional; Speaches lokal tidak butuh kunci
-# AI_STT_API_VERSION=    # hanya untuk Azure/Foundry (mis. 2024-10-21): pakai rute per-deployment
+# AI_STT_API_VERSION=    # hanya untuk Azure Foundry (2024-10-21): pakai rute per-deployment
 ```
 
 Input suara **juga butuh AI teks aktif** (bagian 6), karena hasil transkripsi diproses oleh parser yang sama.
@@ -256,7 +258,7 @@ curl http://localhost:8000/v1/audio/transcriptions \
 
 **Hasil uji (16 Nov 2026, `faster-whisper-small`, CPU):** 3 dari 4 kalimat benar sepenuhnya dan nominal benar di keempatnya. Waktu dari suara sampai kartu ±5 detik.
 
-> **Kenapa suara mati di Production?** Vercel tidak bisa menjangkau `localhost:8000`. Cara menyalakannya lewat Azure: [`docs/migrasi-azure.md`](docs/migrasi-azure.md). Di Production dibutuhkan Whisper yang bisa diakses dari internet (Azure OpenAI Whisper di Fase 2, atau Speaches di server sendiri **dengan** API key). Selama itu belum ada, tombol mikrofon tetap tampil dan menjelaskan bahwa suara belum tersedia.
+> **Di Production** suara memakai deployment `whisper` di Azure Foundry, lewat rute per-deployment (`AI_STT_API_VERSION=2024-10-21`), karena rute audio v1 Azure membalas 404. Detailnya di [`docs/migrasi-azure.md`](docs/migrasi-azure.md). Tanpa env STT, tombol mikrofon tetap tampil dan menjelaskan bahwa suara belum tersedia.
 
 ---
 
@@ -265,7 +267,7 @@ curl http://localhost:8000/v1/audio/transcriptions \
 | Perintah | Isi | Kapan |
 |---|---|---|
 | `pnpm lint` · `pnpm typecheck` | ESLint, TypeScript | setiap perubahan |
-| `pnpm test` | ±590 tes unit & komponen (Vitest + Testing Library, jsdom) | setiap perubahan |
+| `pnpm test` | ±600 tes unit & komponen (Vitest + Testing Library, jsdom) | setiap perubahan |
 | `pnpm test:coverage` | Tes + cakupan. **Gagal bila di bawah batas** (baris 75%, cabang 68%, fungsi 65%) | otomatis di CI setiap PR |
 | `pnpm test:db` | Tes integrasi ke **Supabase dev**: RLS antar pengguna, grant, constraint, idempotensi, role aplikasi | perubahan yang menyentuh basis data |
 | `pnpm eval:ai` | Akurasi AI pada 99 kalimat berlabel (`eval/ai-dataset.jsonl`). Laporannya ditulis ke `eval/results/` | setiap ganti prompt atau model |
@@ -275,17 +277,25 @@ curl http://localhost:8000/v1/audio/transcriptions \
 
 ---
 
-## 9. Deploy
+## 9. Deploy ke Azure
 
-- **CI (GitHub Actions):** setiap PR ke `main` menjalankan lint → typecheck → tes + cakupan → build, lalu deploy **Preview** ke Vercel. Push ke `main` men-deploy **Production**.
-- **Env di Vercel:** sama dengan `.env.local`, ditambah:
-  - `CRON_SECRET` (≥ 16 karakter, `openssl rand -hex 32`). Melindungi `/api/cron/weekly`, yang dipanggil Vercel Cron setiap Senin 06:00 WIB (`vercel.json`).
-  - **Setelah menambah atau mengubah env, redeploy.** Env baru hanya terbaca saat build.
-- **Role database khusus aplikasi** (disarankan sebelum ada pengguna nyata): migrasi 06–07 membuat role `centsible_app` yang **tidak punya akses tabel langsung**, sehingga query yang lupa `withRls()` gagal, bukan membocorkan data. Cara mengaktifkan:
-  1. `alter role centsible_app with password '<acak>';` di SQL Editor Supabase
-  2. `DATABASE_URL` → `postgres://centsible_app.<ref>:<pw>@<pooler>:6543/postgres`. `DIRECT_URL` tetap `postgres`.
-  3. Redeploy. Lihat [`docs/database.md` §7.4](docs/database.md).
-- **Redirect URL Supabase** untuk Preview: `https://senior-project-centsible-*-<team>.vercel.app/**`. Polanya sempit, jangan `*.vercel.app`.
+Production berjalan di **satu Azure VM** dengan Docker Compose: `app` (Next.js dari `Dockerfile`) dan `caddy` (HTTPS Let's Encrypt otomatis). Berkasnya ada di `deploy/vm/`, dan langkah lengkapnya (Portal + CLI, dari membuat Foundry sampai cron) ada di **[`docs/migrasi-azure.md`](docs/migrasi-azure.md)**.
+
+**Update versi.** Build di laptop (±30 detik), lalu kirim image ke VM. Build langsung di VM 1 GiB butuh lebih dari 15 menit:
+```bash
+env_val() { grep -E "^$1=" .env.local | tail -1 | cut -d= -f2- | tr -d "\"'"; }
+docker build -t vm-app:latest \
+  --build-arg NEXT_PUBLIC_SUPABASE_URL="$(env_val NEXT_PUBLIC_SUPABASE_URL)" \
+  --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$(env_val NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)" .
+docker save vm-app:latest | gzip -1 | ssh centsible-vm 'gunzip | docker load'
+ssh centsible-vm 'cd ~/centsible && git pull && docker compose -f deploy/vm/compose.yaml --env-file deploy/vm/.env up -d --no-build'
+```
+
+- **Env Production** ada di `deploy/vm/.env` di VM (`chmod 600`, tidak di-commit). Isinya sama dengan `.env.local`, ditambah `DOMAIN`, `ACME_EMAIL`, `AI_STT_API_VERSION=2024-10-21`, dan `CRON_SECRET`.
+- **Cron mingguan** dijalankan GitHub Actions (`.github/workflows/weekly-summary.yml`), yang memanggil `/api/cron/weekly` dengan secret `CRON_SECRET` dan variable `APP_URL`.
+- **CI** (`.github/workflows/main.yml`): setiap PR menjalankan lint → typecheck → tes + cakupan → build, lalu deploy Preview ke Vercel (cadangan).
+- **Role database khusus aplikasi** (`centsible_app`, migrasi 06–07) tidak punya akses tabel langsung, sehingga query yang lupa `withRls()` gagal, bukan membocorkan data. Cara mengaktifkannya ada di [`docs/database.md` §7.4](docs/database.md).
+- **Redirect URL Supabase:** tambahkan domain VM (`https://centsible-ga.japaneast.cloudapp.azure.com/**`). Login di balik Caddy memakai header `X-Forwarded-Host`, jadi app tidak perlu tahu domainnya sendiri.
 
 ---
 
@@ -301,7 +311,7 @@ src/
       ai/transcribe/ rekaman suara → teks (Whisper)
       export/        unduh CSV
       sync/          kirim antrean transaksi offline
-      cron/weekly/   job ringkasan mingguan (Vercel Cron)
+      cron/weekly/   job ringkasan mingguan (dipanggil GitHub Actions)
   components/        komponen UI per fitur (ai-input, home, transaksi, anggaran, ringkasan, …)
   lib/               logika murni yang bisa dites: uang, tanggal, anggaran, anomali, ringkasan, CSV, skema Zod
   server/
@@ -309,10 +319,14 @@ src/
     actions/         Server Actions (form)
     services/        akses data; semua query pengguna lewat withRls()
     db/              Prisma client, withRls(), asService()
+    http.ts          helper respons API (no-store)
 prisma/migrations/   skema, RLS, grant, fungsi, role aplikasi
+deploy/vm/           Docker Compose + Caddyfile + cloud-init untuk Azure VM
+.github/workflows/   CI dan cron ringkasan mingguan
 public/sw.js         Service Worker (PWA/offline)
 tests/db/            tes integrasi basis data
 eval/                dataset & runner evaluasi akurasi AI
+scripts/uji-coba.sql pengukuran uji coba pengguna (read-only)
 docs/                dokumen proyek (juga diterbitkan di GitHub Pages)
 ```
 
@@ -324,7 +338,7 @@ docs/                dokumen proyek (juga diterbitkan di GitHub Pages)
 - **Server Action & Route Handler** selalu memverifikasi sesi (JWT), tidak hanya mengandalkan *middleware*. Route Handler juga memeriksa Origin.
 - **AI dibatasi:** kuota per pengguna per hari, panjang kalimat dibatasi, batas waktu 8 detik, dan hasil AI tidak pernah tersimpan tanpa konfirmasi pengguna.
 - **Privasi:** audio tidak disimpan. Ke AI untuk ringkasan mingguan hanya dikirim **angka agregat**, bukan daftar transaksi. Log tidak memuat teks pengguna.
-- **Rahasia** hanya ada di `.env.local` (di-*ignore* git) dan env Vercel. Jangan menaruh kunci di repo.
+- **Rahasia** hanya ada di `.env.local` (lokal) dan `deploy/vm/.env` (VM), keduanya di-*ignore* git. Jangan menaruh kunci di repo.
 
 Menemukan celah keamanan? Laporkan ke ketua kelompok secara pribadi, bukan lewat issue publik.
 
@@ -332,10 +346,11 @@ Menemukan celah keamanan? Laporkan ke ketua kelompok secara pribadi, bukan lewat
 
 ## 12. Status & rencana
 
-**Sudah berjalan di Production:** semua fitur di bagian 2, kecuali AI teks, suara, dan ringkasan mingguan versi AI. Ketiganya menunggu kunci penyedia AI. Sementara itu, kolom kalimat jatuh ke form manual dan ringkasan mingguan memakai templat. Ketiganya sudah bisa dicoba penuh di komputer sendiri (bagian 6–7).
+**Sudah berjalan di Production (Azure):** semua fitur di bagian 2, termasuk AI teks (`gpt-4.1-mini`), input suara (`whisper`), dan ringkasan mingguan versi AI. Semua issue GitHub sudah ditutup.
 
 **Berikutnya:**
-1. **Fase 2 (Azure):** Foundry (`gpt-4.1-mini` + `whisper`) supaya AI teks dan suara aktif, aplikasi di Azure VM. Setelah itu jalankan ulang `pnpm eval:ai`. Langkah lengkapnya: [`docs/migrasi-azure.md`](docs/migrasi-azure.md).
-2. **Uji coba 14 hari** dengan minimal 10 mahasiswa ([`docs/uji-coba.md`](docs/uji-coba.md)) untuk mengukur retensi dan akurasi AI dari data nyata.
+1. **Uji coba 14 hari** dengan minimal 10 mahasiswa ([`docs/uji-coba.md`](docs/uji-coba.md)) untuk mengukur retensi dan akurasi AI dari data nyata.
+2. Jalankan ulang `pnpm eval:ai` dengan `gpt-4.1-mini` dan simpan hasilnya di `eval/results/`.
+3. *Keyless auth* ke Foundry (Entra ID + managed identity), lalu matikan API key. Rencananya di [`docs/migrasi-azure.md`](docs/migrasi-azure.md) §2.1.
 
-Progres per tugas: [`docs/progres.md`](docs/progres.md). Catatan serah-terima antarsesi: [`docs/task.md`](docs/task.md).
+Progres per tugas: [`docs/progres.md`](docs/progres.md).

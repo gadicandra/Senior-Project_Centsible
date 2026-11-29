@@ -5,6 +5,7 @@ import { pgCode } from "@/server/db/errors";
 import { withRls } from "@/server/db/with-rls";
 import { getAiDailyLimit } from "@/server/env";
 import { sttConfig, transcribe } from "@/server/ai/transcribe";
+import { noStoreJson } from "@/server/http";
 
 // POST /api/ai/transcribe (FR 6): rekaman suara → teks. Hanya transkripsi; teksnya dimasukkan ke kolom
 // input lalu dikirim ke /api/ai/parse seperti ketikan biasa, jadi tetap berakhir di kartu konfirmasi (FR 4).
@@ -14,8 +15,7 @@ export const maxDuration = 30;
 /** ±30 dtk Opus/WebM jauh di bawah ini; di bawah batas body Vercel 4,5 MB. */
 const MAX_BYTES = 2 * 1024 * 1024;
 
-const json = (body: unknown, status: number) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
-const fail = (status: number, code: string, message: string) => json({ ok: false, error: { code, message } }, status);
+const fail = (status: number, code: string, message: string) => noStoreJson({ ok: false, error: { code, message } }, status);
 
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) return fail(403, "forbidden_origin", "Permintaan ditolak.");
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
     const text = (await transcribe(audio, request.signal)).slice(0, AI_TEXT_UI_MAX_CHARS);
     if (!text) return fail(422, "no_speech", "Suara tidak terdengar jelas. Coba rekam ulang atau ketik.");
     console.info(JSON.stringify({ evt: "stt_ok", bytes: audio.size, chars: text.length }));
-    return json({ ok: true, text }, 200);
+    return noStoreJson({ ok: true, text });
   } catch (err) {
     console.error(JSON.stringify({ evt: "stt_failed", code: (err as Error)?.name ?? "unknown" }));
     return fail(503, "stt_unavailable", "Input suara sedang tidak tersedia. Silakan ketik.");

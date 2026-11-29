@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { generateWeeklySummaries } from "@/server/services/weekly";
+import { NO_STORE, noStoreJson } from "@/server/http";
 
 // GET /api/cron/weekly — dipanggil Vercel Cron Senin 06:00 WIB (vercel.json). Dilindungi CRON_SECRET (arsitektur §0.2).
 // ponytail: semua pengguna diproses berurutan dalam satu invokasi (cukup untuk uji coba ±10–50 pengguna).
@@ -16,9 +17,9 @@ function authorized(header: string | null): boolean {
 
 export async function GET(request: Request) {
   if (!authorized(request.headers.get("authorization"))) {
-    return new Response("Unauthorized", { status: 401, headers: { "Cache-Control": "no-store" } });
+    return new Response("Unauthorized", { status: 401, headers: NO_STORE });
   }
   const result = await generateWeeklySummaries();
   console.info(JSON.stringify({ evt: "weekly_done", ...result }));
-  return Response.json(result, { headers: { "Cache-Control": "no-store" } });
+  return noStoreJson(result);
 }

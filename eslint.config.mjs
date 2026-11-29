@@ -32,6 +32,9 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Hasil `prisma generate`.
     "src/generated/**",
+    // Laporan coverage & catatan kerja lokal (tidak di-commit).
+    "coverage/**",
+    ".agents/**",
   ]),
 ]);
 

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { revalidatePath } from "next/cache";
-import { CategoryError, createCategory, deleteCategory, updateCategory } from "@/server/services/categories";
+import { CategoryError, createCategory, deleteCategory } from "@/server/services/categories";
 import { WalletError, createWallet, setDefaultWallet, updateWallet } from "@/server/services/wallets";
 import { archiveCategory, makeDefaultWallet, removeCategory, saveCategory, saveWallet } from "./settings";
 

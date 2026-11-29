@@ -81,16 +81,14 @@ Status dicek dari daftar issue dan PR di repositori `gadicandra/Senior-Project_C
 - Akurasi AI diukur pada 99 kalimat: nominal+kategori **88,9%** (target 85%) (#29).
 - Tes otomatis dengan batas cakupan di CI (#35), PWA + catat offline (#36), dokumentasi & slide di GitHub Pages (#38).
 - Redesain tampilan (PR #64): tema indigo, navigasi bawah dengan tombol +, layar tambah transaksi dengan mikrofon.
-- Ringkasan mingguan otomatis setiap Senin 06:00 WIB lewat Vercel Cron (PR #63, `CRON_SECRET` sudah diisi 16 Nov).
+- Ringkasan mingguan otomatis setiap Senin 06:00 WIB (PR #63), sekarang dipanggil GitHub Actions.
+- Role database khusus aplikasi `centsible_app` (PR #65).
+- **Fase 2 di Azure (29 Nov):** AI di Foundry (`gpt-4.1-mini` + `whisper`), aplikasi di Azure VM (Docker Compose + Caddy, HTTPS), cron lewat GitHub Actions. Input suara (#28) dan ringkasan mingguan versi AI (#32) aktif. Langkahnya: [Migrasi ke Azure](migrasi-azure.md).
 
-## Sedang dikerjakan / menunggu review
+## Berikutnya
 
-- PR #65: role database khusus aplikasi (`centsible_app`). Query yang lupa `withRls()` akan gagal, bukan membocorkan data. Setelah merge, pemilik project mengisi password role dan mengganti `DATABASE_URL`.
-
-## Belum dikerjakan / menunggu Fase 2
-
-1. Pindah ke Azure OpenAI + Whisper (Fase 2), supaya AI teks, input suara (#28), dan ringkasan mingguan versi AI (#32) aktif di Production.
-2. #37 Uji coba 14 hari dengan ≥ 10 mahasiswa, mengikuti [protokol uji coba](uji-coba.md).
+1. Uji coba 14 hari dengan ≥ 10 mahasiswa, mengikuti [protokol uji coba](uji-coba.md).
+2. Jalankan ulang `pnpm eval:ai` dengan `gpt-4.1-mini` di Foundry.
 
 ## Hal yang masih perlu dicek
 
