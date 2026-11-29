@@ -5,6 +5,7 @@ import { logAiEvent } from "@/server/ai/log";
 import { isSameOriginRequest } from "@/server/auth/origin";
 import { getClaims } from "@/server/auth/session";
 import { parseFailure, parseTransactionText } from "@/server/services/ai-parse";
+import { noStoreJson } from "@/server/http";
 
 // POST /api/ai/parse (design §9.1): kalimat → usulan transaksi. Tidak pernah menyimpan transaksi.
 // Hanya POST yang diekspor, jadi metode lain dijawab 405 oleh Next.
@@ -12,8 +13,7 @@ import { parseFailure, parseTransactionText } from "@/server/services/ai-parse";
 /** Pengaman tingkat platform; deadline AI sendiri 8 dtk. */
 export const maxDuration = 15;
 
-const respond = (body: ParseSuccess | ParseFailure, status: number) =>
-  Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+const respond = (body: ParseSuccess | ParseFailure, status: number) => noStoreJson(body, status);
 const reject = (status: number, code: ParseErrorCode, message?: string) =>
   respond(parseFailure(code, undefined, message), status);
 

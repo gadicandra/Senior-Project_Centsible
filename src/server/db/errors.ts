@@ -14,4 +14,3 @@ export function pgCode(error: unknown): string | undefined {
 }
 
 export const isUniqueViolation = (e: unknown) => pgCode(e) === "23505";
-export const isForeignKeyViolation = (e: unknown) => pgCode(e) === "23503";

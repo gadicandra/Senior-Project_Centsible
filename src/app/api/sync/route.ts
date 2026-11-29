@@ -7,6 +7,7 @@ import { getClaims } from "@/server/auth/session";
 import { isUniqueViolation } from "@/server/db/errors";
 import { getTimezone } from "@/server/services/profile";
 import { TransactionError, createTransaction } from "@/server/services/transactions";
+import { noStoreJson as json } from "@/server/http";
 
 // POST /api/sync (FR 16, arsitektur §7.4): kirim antrean transaksi form manual yang dicatat offline.
 // Tiap item divalidasi ulang dengan skema yang sama dengan form; `clientId` membuat kirim ulang aman.
@@ -21,8 +22,6 @@ const bodySchema = z.object({
 
 /** done = sudah ada di server (hapus dari antrean). rejected = tidak akan pernah valid (hapus + beri tahu). */
 export type SyncResult = { clientId: string; status: "done" | "rejected"; message?: string };
-
-const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) return json({ error: "forbidden_origin" }, 403);
