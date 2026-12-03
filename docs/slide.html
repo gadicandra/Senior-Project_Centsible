@@ -74,14 +74,15 @@
 
   <section>
     <div class="kicker">Arsitektur</div>
-    <h2>Sederhana di Fase 1, siap pindah ke Azure</h2>
+    <h2>Satu server, dua layanan terkelola</h2>
     <table>
-      <tr><th>Lapisan</th><th>Fase 1 (sekarang)</th><th>Fase 2</th></tr>
-      <tr><td>Aplikasi</td><td>Next.js 16 di Vercel (hnd1)</td><td>Azure Container Apps</td></tr>
-      <tr><td>Data & auth</td><td>Supabase Postgres + RLS, Prisma 7</td><td>sama</td></tr>
-      <tr><td>AI teks</td><td>Claude Haiku (SDK resmi / gateway)</td><td>Azure OpenAI</td></tr>
-      <tr><td>Suara</td><td>Whisper lokal (Speaches)</td><td>Azure Whisper</td></tr>
-      <tr><td>Terjadwal</td><td>Vercel Cron + <code>CRON_SECRET</code></td><td>Container Apps Jobs</td></tr>
+      <tr><th>Lapisan</th><th>Production</th></tr>
+      <tr><td>Hosting (IaaS)</td><td>Azure VM (Japan East) + Docker Compose, Caddy untuk HTTPS</td></tr>
+      <tr><td>Aplikasi</td><td>Next.js 16: halaman, API, server action</td></tr>
+      <tr><td>Data & auth</td><td>Supabase Postgres + RLS, Prisma 7</td></tr>
+      <tr><td>AI teks</td><td>Azure Foundry · gpt-4.1-mini</td></tr>
+      <tr><td>Suara</td><td>Azure Foundry · whisper</td></tr>
+      <tr><td>Terjadwal</td><td>GitHub Actions (Senin 06.00 WIB) + <code>CRON_SECRET</code></td></tr>
     </table>
     <p style="margin-top:1rem">Ganti penyedia = ganti env var. Semua panggilan AI lewat satu modul <code>src/server/ai</code>.</p>
   </section>
@@ -114,7 +115,7 @@
     <h2>Satu issue, satu branch, satu PR</h2>
     <ul>
       <li>38 issue di GitHub Project, dikerjakan bertahap per subproyek A–H.</li>
-      <li>Setiap PR: CI hijau + Preview Vercel + diperiksa anggota lain sebelum digabung.</li>
+      <li>Setiap PR: CI hijau + diperiksa anggota lain sebelum digabung.</li>
       <li>Desain fitur besar ditinjau dulu (mis. anggaran: 4 putaran tinjauan sampai disetujui).</li>
     </ul>
   </section>

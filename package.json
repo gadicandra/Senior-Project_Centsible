@@ -16,7 +16,9 @@
     "db:status": "prisma migrate status",
     "postinstall": "prisma generate",
     "test:db": "vitest run --config vitest.db.config.mts",
-    "eval:ai": "vitest run --config vitest.eval.config.mts"
+    "eval:ai": "vitest run --config vitest.eval.config.mts",
+    "video:studio": "npm --prefix remotion run dev",
+    "video:render": "npm --prefix remotion run render"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.1.0",

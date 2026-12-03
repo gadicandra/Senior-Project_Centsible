@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+/* Token warna disalin dari src/app/globals.css aplikasi (tema terang, redesain 16 Nov). */
+@theme {
+  --color-background: oklch(0.975 0.004 270);
+  --color-foreground: oklch(0.2 0.02 270);
+  --color-card: oklch(1 0 0);
+  --color-primary: oklch(0.55 0.2 275);
+  --color-primary-foreground: oklch(0.99 0 0);
+  --color-secondary: oklch(0.95 0.025 275);
+  --color-secondary-foreground: oklch(0.42 0.18 275);
+  --color-muted: oklch(0.955 0.006 270);
+  --color-muted-foreground: oklch(0.5 0.02 270);
+  --color-border: oklch(0.92 0.008 270);
+  --color-hero-from: oklch(0.6 0.19 278);
+  --color-hero-to: oklch(0.5 0.21 272);
+  --color-hero-foreground: oklch(0.99 0 0);
+  --color-ink: oklch(0.17 0.03 275);
+}
