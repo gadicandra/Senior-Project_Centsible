@@ -6,7 +6,7 @@
 
 - **Aplikasi (Azure):** https://centsible-ga.japaneast.cloudapp.azure.com
 - **Aplikasi (Vercel, cadangan):** https://senior-project-centsible.vercel.app
-- **Dokumentasi proyek (GitHub Pages):** https://gadicandra.me/Senior-Project_Centsible/ · [Panduan](https://gadicandra.me/Senior-Project_Centsible/panduan) · [Slide](https://gadicandra.me/Senior-Project_Centsible/slide.html)
+- **Dokumentasi proyek (GitHub Pages):** https://gadicandra.github.io/Senior-Project_Centsible/ · [Panduan](https://gadicandra.github.io/Senior-Project_Centsible/panduan) · [Slide](https://gadicandra.github.io/Senior-Project_Centsible/slide.html)
 
 Kelompok **MDG (My Duit Gweh)**, Praktikum Senior Project Gasal 2026, DTETI FT UGM
 

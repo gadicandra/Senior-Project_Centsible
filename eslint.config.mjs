@@ -35,6 +35,8 @@ const eslintConfig = defineConfig([
     // Laporan coverage & catatan kerja lokal (tidak di-commit).
     "coverage/**",
     ".agents/**",
+    // Proyek video Remotion punya lint & tsconfig sendiri.
+    "remotion/**",
   ]),
 ]);
 

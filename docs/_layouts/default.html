@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<!-- Salinan layout Cayman v0.2.0 + navigasi antarhalaman dan pemuat Mermaid bersama. -->
+<html lang="{{ site.lang | default: "id" }}">
+  <head>
+    <meta charset="UTF-8">
+{% seo %}
+    <link rel="preconnect" href="https://fonts.gstatic.com">
+    <link rel="preload" href="https://fonts.googleapis.com/css?family=Open+Sans:400,700&display=swap" as="style" type="text/css" crossorigin>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#01416b">
+    <link rel="stylesheet" href="{{ '/assets/css/style.css?v=' | append: site.github.build_revision | relative_url }}">
+    <style>
+      .page-header { background-image: linear-gradient(120deg, #01416b, #4f46e5); }
+      .site-nav { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; margin-top: 1.25rem; }
+      .site-nav a { color: #fff; font-size: .9rem; padding: .35rem .8rem; border-radius: 999px; border: 1px solid rgba(255,255,255,.3); text-decoration: none; }
+      .site-nav a:hover, .site-nav a[aria-current="page"] { background: rgba(255,255,255,.2); }
+      .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .75rem; margin: 1.5rem 0; }
+      .links a { display: block; padding: .9rem 1rem; border: 1px solid #e1e4e8; border-radius: 10px; text-decoration: none; }
+      .links a strong { display: block; color: #01416b; }
+      .links a span { color: #586069; font-size: .9rem; }
+      pre.mermaid { background: none; border: 0; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <a id="skip-to-content" href="#content">Lewati ke isi.</a>
+
+    <header class="page-header" role="banner">
+      <h1 class="project-name">{{ page.title | default: site.title }}</h1>
+      <h2 class="project-tagline">{{ page.description | default: site.description }}</h2>
+      <a href="{{ site.app_url }}" class="btn">Buka Aplikasi</a>
+      <a href="{{ site.github.repository_url }}" class="btn">Lihat di GitHub</a>
+      <nav class="site-nav" aria-label="Halaman dokumentasi">
+        {% for item in site.nav %}
+          {% assign href = item.url | relative_url %}
+          <a href="{{ href }}"{% if page.url == item.url %} aria-current="page"{% endif %}>{{ item.title }}</a>
+        {% endfor %}
+      </nav>
+    </header>
+
+    <main id="content" class="main-content" role="main">
+      {{ content }}
+
+      <footer class="site-footer">
+        <span class="site-footer-owner">Kelompok MDG (My Duit Gweh) · DTETI FT UGM · <a href="{{ site.github.repository_url }}">{{ site.github.repository_name }}</a></span>
+      </footer>
+    </main>
+
+    <script type="module">
+      // ```mermaid keluar dari kramdown sebagai <code class="language-mermaid">; ubah ke <pre class="mermaid"> lalu render.
+      const blocks = document.querySelectorAll('.language-mermaid code, code.language-mermaid, pre.mermaid');
+      if (blocks.length) {
+        const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs');
+        document.querySelectorAll('.language-mermaid code, code.language-mermaid').forEach((code) => {
+          const pre = document.createElement('pre');
+          pre.className = 'mermaid';
+          pre.textContent = code.textContent;
+          (code.closest('div.language-mermaid') ?? code.parentElement).replaceWith(pre);
+        });
+        mermaid.initialize({ startOnLoad: false, theme: 'neutral', securityLevel: 'loose' });
+        await mermaid.run();
+      }
+    </script>
+  </body>
+</html>

@@ -1,16 +1,26 @@
-Nama Kelompok: MDG (My Duit Gweh) <br><br>
-Ketua Kelompok: Garjita Adicandra - 24/535330/TK/59377 <br>
-Anggota 1: Muhammad Syauqi Fittuqo - 24/543713/TK/60433 <br>
-Anggota 2: Naufal Dzaky - 24/543697/TK/60431 <br>
-
-# Project Senior Project TI
-Departemen Teknik Elektro dan Teknologi Informasi <br>
-Fakultas Teknik <br>
-Universitas Gadjah Mada <br>
-
+---
+title: Centsible
+description: Pencatat keuangan mahasiswa berbasis AI. Cukup tulis atau ucapkan satu kalimat.
 ---
 
-# Centsible
+**Senior Project TI** · Departemen Teknik Elektro dan Teknologi Informasi · Fakultas Teknik · Universitas Gadjah Mada
+
+| Kelompok MDG (My Duit Gweh) | NIM |
+|---|---|
+| Garjita Adicandra (Ketua) | 24/535330/TK/59377 |
+| Muhammad Syauqi Fittuqo | 24/543713/TK/60433 |
+| Naufal Dzaky | 24/543697/TK/60431 |
+
+## 🚀 Akses Proyek
+
+<div class="links">
+  <a href="https://centsible-ga.japaneast.cloudapp.azure.com"><strong>Aplikasi (Production)</strong><span>Di-host di Azure VM (IaaS), HTTPS</span></a>
+  <a href="https://github.com/gadicandra/Senior-Project_Centsible"><strong>Repositori GitHub</strong><span>Kode sumber, issue, dan CI</span></a>
+  <a href="slide.html"><strong>Slide Presentasi</strong><span>Ringkasan presentasi akhir</span></a>
+  <a href="brief-arsitektur"><strong>Ringkasan Arsitektur</strong><span>Komponen dan alur setiap API</span></a>
+</div>
+
+**Video demo:** *menyusul (diunggah ke YouTube setelah presentasi)*.
 
 ---
 
@@ -451,8 +461,3 @@ Tiga layar di atas adalah alur paling penting dalam aplikasi. Dua hal yang dijag
 | Pengujian (unit, integrasi, UAT) |  |  |  |  |  |  | █ |  |  | █ | █ |  |
 | Deployment & evaluasi akurasi model |  |  |  |  |  |  |  |  |  |  | █ | █ |
 | Dokumentasi & presentasi akhir |  |  |  |  |  |  |  |  |  |  | █ | █ |
-
-<script type="module">
-  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
-  mermaid.initialize({ startOnLoad: true, theme: 'neutral', securityLevel: 'loose' });
-</script>
